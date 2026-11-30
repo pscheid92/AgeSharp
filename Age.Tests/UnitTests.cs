@@ -112,6 +112,99 @@ public class Bech32Tests
     {
         Assert.Throws<FormatException>(() => Bech32.Decode("age1b"));
     }
+
+    // The two padding rules of BIP-173's bit conversion, which go-age applies too. Without them
+    // a key has more than one spelling: the same bytes, a different string, a valid checksum.
+
+    // 32 bytes are 256 bits, in 52 groups of five: the last group carries one bit of the key and
+    // four bits of padding, which must be zero.
+    [Theory]
+    [InlineData(0b00001)]
+    [InlineData(0b01000)]
+    [InlineData(0b01111)]
+    public void PaddingBitsThatAreNotZero_AreRejected(int padding)
+    {
+        using var identity = X25519Identity.Generate();
+        var groups = Groups(identity.Recipient.ToString());
+        groups[^1] |= (byte)padding;
+        var respelled = Bip173.Encode("age", groups);
+
+        var ex = Assert.Throws<FormatException>(() => Bech32.Decode(respelled));
+        Assert.Contains("non-zero padding", ex.Message, StringComparison.Ordinal);
+        Assert.Throws<FormatException>(() => X25519Recipient.Parse(respelled));
+    }
+
+    // Five bytes are 40 bits, exactly eight groups. A ninth group, all zero, would be a whole
+    // group of nothing but padding.
+    [Fact]
+    public void AWholeGroupOfPadding_IsRejected()
+    {
+        byte[] data = [1, 2, 3, 4, 5];
+        var groups = Groups(Bech32.Encode("age1test", data));
+        var respelled = Bip173.Encode("age1test", [.. groups, 0]);
+
+        var ex = Assert.Throws<FormatException>(() => Bech32.Decode(respelled));
+        Assert.Contains("excess padding", ex.Message, StringComparison.Ordinal);
+    }
+
+    // The encoder these tests respell keys with is the test's own, so it is held to BIP-173's
+    // published vector and to the library's encoder before anything is concluded from it.
+    [Fact]
+    public void TheTestsOwnEncoder_MatchesBip173AndTheLibrary()
+    {
+        Assert.Equal("abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw", Bip173.Encode("abcdef", [.. Enumerable.Range(0, 32).Select(i => (byte)i)]));
+        Assert.Equal("a12uel5l", Bip173.Encode("a", []));
+
+        using var identity = X25519Identity.Generate();
+        var recipient = identity.Recipient.ToString();
+        Assert.Equal(recipient, Bip173.Encode("age", Groups(recipient)));
+    }
+
+    // The 5-bit groups of a Bech32 string's data part, without its six checksum characters.
+    private static byte[] Groups(string bech32)
+    {
+        var data = bech32[(bech32.LastIndexOf('1') + 1)..^6];
+        return [.. data.Select(c => (byte)Bip173.Charset.IndexOf(c))];
+    }
+
+    /// <summary>
+    /// Bech32 from 5-bit groups, written from BIP-173 for these tests: the library's encoder
+    /// takes bytes and pads them itself, so it cannot spell a key any way but the canonical one.
+    /// </summary>
+    private static class Bip173
+    {
+        public const string Charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+
+        private static readonly uint[] Generator = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+
+        public static string Encode(string hrp, byte[] groups)
+        {
+            byte[] values = [.. hrp.Select(c => (byte)(c >> 5)), 0, .. hrp.Select(c => (byte)(c & 31)), .. groups, 0, 0, 0, 0, 0, 0];
+            var polymod = Polymod(values) ^ 1;
+            var checksum = Enumerable.Range(0, 6).Select(i => (byte)((polymod >> (5 * (5 - i))) & 31));
+
+            return hrp + "1" + string.Concat(groups.Concat(checksum).Select(g => Charset[g]));
+        }
+
+        private static uint Polymod(byte[] values)
+        {
+            uint chk = 1;
+
+            foreach (var value in values)
+            {
+                var top = chk >> 25;
+                chk = ((chk & 0x1ffffff) << 5) ^ value;
+
+                for (var i = 0; i < 5; i++)
+                {
+                    if (((top >> i) & 1) != 0)
+                        chk ^= Generator[i];
+                }
+            }
+
+            return chk;
+        }
+    }
 }
 
 public class HeaderReaderTests
