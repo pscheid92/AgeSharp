@@ -83,6 +83,38 @@ public class RecipientsFileTests
         Assert.Contains("unrecognized recipient", ex.Message);
     }
 
+    // A recipients file is where a secret key gets pasted by mistake, and messages end up in
+    // logs: the error names the line by number, as an identity file's does and as go-age's does.
+    [Theory]
+    [InlineData("x25519")]
+    [InlineData("post-quantum")]
+    [InlineData("plugin")]
+    public void ParseRecipientsFile_ASecretKeyOnALine_IsNotRepeatedInTheError(string kind)
+    {
+        using var x25519 = X25519Identity.Generate();
+        using var postQuantum = MlKem768X25519Identity.Generate();
+
+        var secret = kind switch
+        {
+            "x25519" => x25519.ToSecretString(),
+            "post-quantum" => postQuantum.ToSecretString(),
+            _ => "AGE-PLUGIN-FROOD-1QY9X0QVD",
+        };
+
+        var ex = Assert.Throws<FormatException>(() => Recipients.Parse($"# team\n{x25519.Recipient}\n{secret}\n"));
+
+        Assert.Equal("recipients file, line 3: unrecognized recipient", ex.Message);
+        Assert.DoesNotContain(secret[..24], ex.ToString(), StringComparison.Ordinal);
+    }
+
+    // One recipient is the caller's own string, which the error may name.
+    [Fact]
+    public void ParseOne_AnUnrecognizedRecipient_IsNamed()
+    {
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne("NOT-A-VALID-RECIPIENT"));
+        Assert.Equal("unrecognized recipient: NOT-A-VALID-RECIPIENT", ex.Message);
+    }
+
     [Fact]
     public void ParseRecipientsFile_X25519StartingWithAge1Pq_ParsesAsX25519()
     {

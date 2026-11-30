@@ -43,13 +43,19 @@ public sealed class SshRsaRecipient : IRecipient
         if (keyType != "ssh-rsa")
             throw new FormatException($"expected ssh-rsa, got {keyType}");
 
+        return From(wireBytes, (RsaKeyParameters)pubKey);
+    }
+
+    /// <summary>The recipient for a public key already parsed, with its SSH wire bytes.</summary>
+    /// <exception cref="FormatException">The key is smaller than 2048 bits.</exception>
+    internal static SshRsaRecipient From(byte[] wireBytes, RsaKeyParameters publicKey)
+    {
         // Checked here as well as in the constructor, so a small key read from text is a format
         // error rather than the constructor's ArgumentException.
-        var rsaKey = (RsaKeyParameters)pubKey;
-        if (rsaKey.Modulus.BitLength < MinKeyBits)
-            throw new FormatException($"RSA key must be at least {MinKeyBits} bits, got {rsaKey.Modulus.BitLength}");
+        if (publicKey.Modulus.BitLength < MinKeyBits)
+            throw new FormatException($"RSA key must be at least {MinKeyBits} bits, got {publicKey.Modulus.BitLength}");
 
-        return new SshRsaRecipient(rsaKey, wireBytes);
+        return new SshRsaRecipient(publicKey, wireBytes);
     }
 
     /// <summary>Wraps the file key for this SSH key using RSA-OAEP (SHA-256).</summary>

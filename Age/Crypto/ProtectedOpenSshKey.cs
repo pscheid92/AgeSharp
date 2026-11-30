@@ -187,8 +187,11 @@ internal sealed class ProtectedOpenSshKey : IProtectedSshKey
         {
             // The key file is untrusted input, and SSH.NET reports what it cannot read with
             // whatever it hit — arithmetic errors among them.
-            // Its messages can carry text from the key file, which could reach a terminal.
-            throw new FormatException($"unreadable SSH private key: {Printable(ex.Message, int.MaxValue)}", ex);
+            // By now it is reading the decrypted section, so what it says is made of the private
+            // key: aes-ctr and aes-cbc authenticate nothing, and one damaged byte makes its
+            // "key type" run on into the key itself. Neither its message nor the exception goes
+            // any further.
+            throw new FormatException("unreadable SSH private key: what the passphrase decrypts is not a usable key");
         }
 
         using (file)
