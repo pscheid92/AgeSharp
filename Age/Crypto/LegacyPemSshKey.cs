@@ -165,8 +165,9 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
             // The headers and the block layout were checked when the file was read, so this is
             // the passphrase: the CBC padding did not come out, or (about once in 256 wrong
             // passphrases) it did and the bytes are not a key. Go's ssh package also reports
-            // both as a wrong passphrase.
-            throw new CryptographicException("incorrect passphrase", ex);
+            // both as a wrong passphrase. What SSH.NET says about those bytes is not passed on:
+            // with the right passphrase and a damaged file, they are the private key.
+            throw new CryptographicException("incorrect passphrase");
         }
 
         using (file)

@@ -208,7 +208,7 @@ internal static class SshKeyParser
     /// <exception cref="FormatException">The numbers do not make an RSA key.</exception>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) FromRsaNumbers(
         BigInteger n, BigInteger e, BigInteger d, BigInteger p, BigInteger q, bool openSshFormat) =>
-        Describe(FromBouncyCastle(() => Sound(n, e, d, p, q, openSshFormat), "invalid ssh-rsa private key"), openSshFormat);
+        DescribeRsa(FromBouncyCastle(() => Sound(n, e, d, p, q, openSshFormat), "invalid ssh-rsa private key"));
 
     /// <summary>The key type and public key of a parsed private key.</summary>
     /// <param name="privateKey">The private key, as BouncyCastle parsed it.</param>
@@ -218,26 +218,24 @@ internal static class SshKeyParser
     /// </param>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) Describe(AsymmetricKeyParameter privateKey, bool openSshFormat)
     {
-        AsymmetricKeyParameter publicKey;
-        string keyType;
-
         switch (privateKey)
         {
             case Ed25519PrivateKeyParameters ed25519Private:
-                publicKey = ed25519Private.GeneratePublicKey();
-                keyType = "ssh-ed25519";
-                break;
+                var publicKey = ed25519Private.GeneratePublicKey();
+                return ("ssh-ed25519", FromBouncyCastle(() => OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), "invalid SSH private key"), privateKey);
             case RsaPrivateCrtKeyParameters rsaPrivate:
-                privateKey = FromBouncyCastle(() => Sound(rsaPrivate.Modulus, rsaPrivate.PublicExponent, rsaPrivate.Exponent, rsaPrivate.P, rsaPrivate.Q, openSshFormat), "invalid ssh-rsa private key");
-                publicKey = FromBouncyCastle(() => new RsaKeyParameters(false, rsaPrivate.Modulus, rsaPrivate.PublicExponent), "invalid ssh-rsa private key");
-                keyType = "ssh-rsa";
-                break;
+                return DescribeRsa(FromBouncyCastle(() => Sound(rsaPrivate.Modulus, rsaPrivate.PublicExponent, rsaPrivate.Exponent, rsaPrivate.P, rsaPrivate.Q, openSshFormat), "invalid ssh-rsa private key"));
             default:
                 throw new FormatException($"unsupported private key type: {privateKey.GetType().Name}");
         }
+    }
 
-        var publicWireBytes = FromBouncyCastle(() => OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), "invalid SSH private key");
-        return (keyType, publicWireBytes, privateKey);
+    // An RSA key that Sound has checked, so that it is checked once: building a BouncyCastle
+    // RSA key validates the modulus each time, which costs seconds for a large one.
+    private static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) DescribeRsa(RsaPrivateCrtKeyParameters sound)
+    {
+        var publicKey = FromBouncyCastle(() => new RsaKeyParameters(false, sound.Modulus, sound.PublicExponent), "invalid ssh-rsa private key");
+        return ("ssh-rsa", FromBouncyCastle(() => OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), "invalid SSH private key"), sound);
     }
 
     /// <summary>

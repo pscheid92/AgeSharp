@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Security.Cryptography;
 using AgeSharp.Crypto;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace AgeSharp;
 
@@ -80,6 +81,11 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// accepts. Empty lines and lines starting with <c>#</c> are skipped; LF and CRLF line
     /// endings are both accepted.
     /// </summary>
+    /// <remarks>
+    /// A line that is no recipient is named by its number, never by its content, as an identity
+    /// file's is and as go-age does: such a line is often a secret key pasted into the wrong
+    /// file, and messages end up in logs.
+    /// </remarks>
     /// <param name="text">The file's contents.</param>
     /// <param name="plugins">Lets plugin recipients talk to the user; without it they cannot prompt.</param>
     /// <exception cref="FormatException">A line is not a recipient, naming the line, or the file has none.</exception>
@@ -98,14 +104,18 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
             if (line.Length == 0 || line.StartsWith('#'))
                 continue;
 
+            IRecipient? recipient;
+
             try
             {
-                parsed.Add(ParseOne(line, plugins));
+                recipient = ParseKnown(line, plugins);
             }
             catch (FormatException ex)
             {
                 throw new FormatException($"recipients file, line {lineNumber}: {ex.Message}", ex);
             }
+
+            parsed.Add(recipient ?? throw new FormatException($"recipients file, line {lineNumber}: unrecognized recipient"));
         }
 
         if (parsed.Count == 0)
@@ -128,6 +138,13 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     {
         ArgumentNullException.ThrowIfNull(s);
 
+        return ParseKnown(s, plugins) ?? throw new FormatException($"unrecognized recipient: {s}");
+    }
+
+    // The recipient, or null when the text is of no known type. Null rather than an exception,
+    // so that each caller words its own: one that names the text, or one that must not.
+    private static IRecipient? ParseKnown(string s, IPluginCallbacks? plugins)
+    {
         // Dispatch on the true bech32 HRP — everything before the LAST '1' (BIP-173), since
         // data never contains '1'. String prefixes are ambiguous here: 'p' and 'q' are data
         // characters, so an X25519 recipient's data can itself start with "pq" ("age1pq...").
@@ -142,19 +159,20 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
             "age1tagpq" => MlKem768P256TagRecipient.Parse(s),
             _ when hrp.StartsWith("age1", StringComparison.Ordinal) => new PluginRecipient(s, plugins),
             _ when s.StartsWith("ssh-", StringComparison.Ordinal) => ParseSsh(s),
-            _ => throw new FormatException($"unrecognized recipient: {s}")
+            _ => null,
         };
     }
 
     /// <summary>An SSH recipient from an <c>authorized_keys</c> line, Ed25519 or RSA.</summary>
     internal static IRecipient ParseSsh(string authorizedKeysLine)
     {
-        // ParsePublicKey refuses every type but these two.
-        var (keyType, _, _) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
+        // Parsed once: building an RSA key validates its modulus, which costs seconds for a
+        // large one. ParsePublicKey refuses every type but these two.
+        var (_, wireBytes, publicKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
 
-        return keyType == "ssh-ed25519"
-            ? SshEd25519Recipient.Parse(authorizedKeysLine)
-            : SshRsaRecipient.Parse(authorizedKeysLine);
+        return publicKey is Ed25519PublicKeyParameters ed25519
+            ? SshEd25519Recipient.From(wireBytes, ed25519)
+            : SshRsaRecipient.From(wireBytes, (RsaKeyParameters)publicKey);
     }
 
     /// <summary>Encrypts <paramref name="plaintext"/>, writing the age file to <paramref name="ciphertext"/>.</summary>

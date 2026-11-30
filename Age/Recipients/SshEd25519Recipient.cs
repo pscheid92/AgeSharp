@@ -39,10 +39,12 @@ public sealed class SshEd25519Recipient : IRecipient
         if (keyType != "ssh-ed25519")
             throw new FormatException($"expected ssh-ed25519, got {keyType}");
 
-        var ed25519Pub = (Ed25519PublicKeyParameters)pubKey;
-        var x25519Pub = Ed25519Converter.PublicKeyToX25519(ed25519Pub.GetEncoded());
-        return new SshEd25519Recipient(wireBytes, x25519Pub);
+        return From(wireBytes, (Ed25519PublicKeyParameters)pubKey);
     }
+
+    /// <summary>The recipient for a public key already parsed, with its SSH wire bytes.</summary>
+    internal static SshEd25519Recipient From(byte[] wireBytes, Ed25519PublicKeyParameters publicKey) =>
+        new(wireBytes, Ed25519Converter.PublicKeyToX25519(publicKey.GetEncoded()));
 
     /// <summary>Wraps the file key for this SSH key via tweaked X25519 + ChaCha20-Poly1305.</summary>
     public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) =>
