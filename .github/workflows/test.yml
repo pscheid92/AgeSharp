@@ -33,13 +33,13 @@ jobs:
       - name: Install age CLI (Linux)
         if: runner.os == 'Linux'
         run: |
-          curl -sSL "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
 
       - name: Install age CLI (macOS)
         if: runner.os == 'macOS'
         run: |
-          curl -sSL "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-darwin-arm64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-darwin-arm64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
 
       - name: Install age CLI (Windows)
@@ -58,14 +58,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mkdir -p "$RUNNER_TEMP/rage-dl"
-          curl -sSL "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-x86_64-linux.tar.gz" | tar -xz -C "$RUNNER_TEMP/rage-dl"
+          curl -fsSL --retry 3 "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-x86_64-linux.tar.gz" | tar -xz -C "$RUNNER_TEMP/rage-dl"
           dirname "$(find "$RUNNER_TEMP/rage-dl" -type f -name rage | head -1)" >> "$GITHUB_PATH"
 
       - name: Install rage (macOS)
         if: runner.os == 'macOS'
         run: |
           mkdir -p "$RUNNER_TEMP/rage-dl"
-          curl -sSL "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-arm64-darwin.tar.gz" | tar -xz -C "$RUNNER_TEMP/rage-dl"
+          curl -fsSL --retry 3 "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-arm64-darwin.tar.gz" | tar -xz -C "$RUNNER_TEMP/rage-dl"
           dirname "$(find "$RUNNER_TEMP/rage-dl" -type f -name rage | head -1)" >> "$GITHUB_PATH"
 
       - name: Install rage (Windows)
@@ -124,13 +124,13 @@ jobs:
 
       - name: Install age CLI
         run: |
-          curl -sSL "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
 
       - name: Install rage
         run: |
           mkdir -p "$RUNNER_TEMP/rage-dl"
-          curl -sSL "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-x86_64-linux.tar.gz" | tar -xz -C "$RUNNER_TEMP/rage-dl"
+          curl -fsSL --retry 3 "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-x86_64-linux.tar.gz" | tar -xz -C "$RUNNER_TEMP/rage-dl"
           dirname "$(find "$RUNNER_TEMP/rage-dl" -type f -name rage | head -1)" >> "$GITHUB_PATH"
 
       - name: Check rage
