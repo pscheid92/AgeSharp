@@ -27,6 +27,8 @@ public sealed class X25519Recipient : IRecipient
     /// <exception cref="FormatException">The string is not a valid X25519 recipient.</exception>
     public static X25519Recipient Parse(string s)
     {
+        ArgumentNullException.ThrowIfNull(s);
+
         var (hrp, data) = Bech32.Decode(s);
         
         if (hrp != Hrp)

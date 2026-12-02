@@ -48,6 +48,8 @@ public sealed class SshRsaIdentity : IIdentityWithRecipient, IDisposable
     /// <exception cref="FormatException">The text is not a valid ssh-rsa private key.</exception>
     public static SshRsaIdentity Parse(string pemText)
     {
+        ArgumentNullException.ThrowIfNull(pemText);
+
         var (keyType, publicWireBytes, privateKey) = SshKeyParser.ParsePrivateKey(pemText);
         return FromParsedKey(keyType, publicWireBytes, privateKey);
     }
@@ -73,6 +75,7 @@ public sealed class SshRsaIdentity : IIdentityWithRecipient, IDisposable
 
     private byte[]? UnwrapToArray(Stanza stanza)
     {
+        ArgumentNullException.ThrowIfNull(stanza);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (stanza.Type != AgeProtocol.SshRsaStanzaType)

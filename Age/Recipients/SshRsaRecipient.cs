@@ -21,11 +21,11 @@ public sealed class SshRsaRecipient : IRecipient
     private readonly byte[] _sshWireBytes;
     private readonly string _tag;
 
+    // No size check here: an identity of any size has a recipient, as in go-age, whose
+    // RSAIdentity.Recipient builds one unchecked. A key read as a recipient is checked by From,
+    // and every key again by Wrap.
     internal SshRsaRecipient(RsaKeyParameters publicKey, byte[] sshWireBytes)
     {
-        if (publicKey.Modulus.BitLength < MinKeyBits)
-            throw new ArgumentException($"RSA key must be at least {MinKeyBits} bits, got {publicKey.Modulus.BitLength}");
-
         _publicKey = publicKey;
         _sshWireBytes = sshWireBytes;
         _tag = SshKeyParser.ComputeTag(sshWireBytes);
@@ -38,6 +38,8 @@ public sealed class SshRsaRecipient : IRecipient
     /// <exception cref="FormatException">The line is not a valid ssh-rsa public key.</exception>
     public static SshRsaRecipient Parse(string authorizedKeysLine)
     {
+        ArgumentNullException.ThrowIfNull(authorizedKeysLine);
+
         var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
 
         if (keyType != "ssh-rsa")
@@ -50,20 +52,29 @@ public sealed class SshRsaRecipient : IRecipient
     /// <exception cref="FormatException">The key is smaller than 2048 bits.</exception>
     internal static SshRsaRecipient From(byte[] wireBytes, RsaKeyParameters publicKey)
     {
-        // Checked here as well as in the constructor, so a small key read from text is a format
-        // error rather than the constructor's ArgumentException.
         if (publicKey.Modulus.BitLength < MinKeyBits)
-            throw new FormatException($"RSA key must be at least {MinKeyBits} bits, got {publicKey.Modulus.BitLength}");
+            throw new FormatException(TooSmall(publicKey));
 
         return new SshRsaRecipient(publicKey, wireBytes);
     }
 
     /// <summary>Wraps the file key for this SSH key using RSA-OAEP (SHA-256).</summary>
+    /// <exception cref="AgeException">
+    /// The key is smaller than 2048 bits. Only the recipient of an identity can be: one that is
+    /// parsed is refused then. As go-age, AgeSharp decrypts with such a key and does not
+    /// encrypt to it.
+    /// </exception>
     public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) =>
         [WrapOne(fileKey)];
 
+    private static string TooSmall(RsaKeyParameters key) =>
+        $"RSA key must be at least {MinKeyBits} bits, got {key.Modulus.BitLength}";
+
     private Stanza WrapOne(ReadOnlySpan<byte> fileKey)
     {
+        if (_publicKey.Modulus.BitLength < MinKeyBits)
+            throw new AgeException(TooSmall(_publicKey));
+
         var oaep = new OaepEncoding(new RsaBlindedEngine(), new Sha256Digest(), new Sha256Digest(), Encoding.ASCII.GetBytes(AgeProtocol.SshRsaOaepLabel));
 
         oaep.Init(true, _publicKey);

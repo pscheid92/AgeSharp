@@ -30,6 +30,8 @@ public sealed class MlKem768P256TagRecipient : IRecipientWithLabels
     /// <exception cref="FormatException">The string is not a valid tagged post-quantum recipient.</exception>
     public static MlKem768P256TagRecipient Parse(string s)
     {
+        ArgumentNullException.ThrowIfNull(s);
+
         var (hrp, data) = Bech32.Decode(s);
 
         if (hrp != Hrp)

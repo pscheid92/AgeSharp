@@ -53,6 +53,8 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
     /// <exception cref="FormatException">The string is not a valid ML-KEM-768-X25519 secret key.</exception>
     public static MlKem768X25519Identity Parse(string s)
     {
+        ArgumentNullException.ThrowIfNull(s);
+
         if (s != s.ToUpperInvariant())
             throw new FormatException("age secret key must be uppercase");
 
@@ -116,6 +118,7 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
     {
+        ArgumentNullException.ThrowIfNull(stanza);
         FileKey.RequireBuffer(fileKey);
 
         ObjectDisposedException.ThrowIf(_disposed, this);

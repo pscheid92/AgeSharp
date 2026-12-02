@@ -73,6 +73,8 @@ public sealed class EncryptedIdentityFile : IIdentity
     /// <exception cref="ObjectDisposedException">The file has been disposed.</exception>
     public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
     {
+        ArgumentNullException.ThrowIfNull(stanza);
+
         lock (_lock)
         {
             foreach (var identity in Unlocked())

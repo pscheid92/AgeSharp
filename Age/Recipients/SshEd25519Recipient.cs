@@ -34,6 +34,8 @@ public sealed class SshEd25519Recipient : IRecipient
     /// <exception cref="FormatException">The line is not a valid ssh-ed25519 public key.</exception>
     public static SshEd25519Recipient Parse(string authorizedKeysLine)
     {
+        ArgumentNullException.ThrowIfNull(authorizedKeysLine);
+
         var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
 
         if (keyType != "ssh-ed25519")

@@ -29,6 +29,8 @@ public sealed class MlKem768X25519Recipient : IRecipientWithLabels
     /// <exception cref="FormatException">The string is not a valid ML-KEM-768-X25519 recipient.</exception>
     public static MlKem768X25519Recipient Parse(string s)
     {
+        ArgumentNullException.ThrowIfNull(s);
+
         var (hrp, data) = Bech32.Decode(s);
 
         if (hrp != Hrp)

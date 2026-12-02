@@ -295,6 +295,9 @@ public sealed class AgePlugin
                     if (wrapped.Stanzas is not { Count: > 0 })
                         return KeyError(kind, index, $"recipient {recipient.GetType().Name} produced no stanzas");
 
+                    if (wrapped.Stanzas.Contains(null!))
+                        return KeyError(kind, index, $"recipient {recipient.GetType().Name} produced a null stanza");
+
                     stanzas[f].AddRange(wrapped.Stanzas);
                 }
             }
@@ -696,7 +699,9 @@ public sealed class AgePlugin
             if (handler is null)
                 throw new FormatException(unsupported);
 
-            value = handler(data);
+            // A handler that returns nothing is the plugin author's mistake, and still this
+            // key's error to the client rather than an exception out of Run.
+            value = handler(data) ?? throw new InvalidOperationException($"the plugin's {kind} handler returned null");
             return true;
         }
         catch (Exception ex)

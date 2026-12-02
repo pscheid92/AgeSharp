@@ -159,6 +159,7 @@ public sealed class Passphrase : IRecipient, IIdentity
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
     {
+        ArgumentNullException.ThrowIfNull(stanza);
         FileKey.RequireBuffer(fileKey);
 
         if (stanza.Type != StanzaType)

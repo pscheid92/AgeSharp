@@ -27,6 +27,8 @@ public sealed class FileKeyIdentity : IIdentity
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
     public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
     {
+        ArgumentNullException.ThrowIfNull(stanza);
+
         var key = _fileKey.Bytes;
 
         if (fileKey.Length != FileKey.Size)

@@ -45,6 +45,8 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
     /// <exception cref="FormatException">The text is not a valid ssh-ed25519 private key.</exception>
     public static SshEd25519Identity Parse(string pemText)
     {
+        ArgumentNullException.ThrowIfNull(pemText);
+
         var (keyType, publicWireBytes, privateKey) = SshKeyParser.ParsePrivateKey(pemText);
         return FromParsedKey(keyType, publicWireBytes, privateKey);
     }
@@ -93,6 +95,7 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
     {
+        ArgumentNullException.ThrowIfNull(stanza);
         FileKey.RequireBuffer(fileKey);
 
         ObjectDisposedException.ThrowIf(_disposed, this);
