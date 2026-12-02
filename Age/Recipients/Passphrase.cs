@@ -184,7 +184,7 @@ public sealed class Passphrase : IRecipient, IIdentity
 
         var wfStr = stanza.Args[1];
         if (!ValidateWorkFactor(wfStr, out var stanzaWorkFactor))
-            throw new AgeFormatException($"invalid scrypt work factor: {wfStr}");
+            throw new AgeFormatException($"invalid scrypt work factor: {UntrustedText.Quote(wfStr)}");
 
         if (stanzaWorkFactor > _maxWorkFactor)
             throw new AgeFormatException($"scrypt work factor {stanzaWorkFactor} exceeds maximum {_maxWorkFactor}");

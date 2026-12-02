@@ -27,7 +27,7 @@ internal static class SshKeyParser
 
         var keyType = parts[0];
         if (keyType != "ssh-ed25519" && keyType != "ssh-rsa")
-            throw new FormatException($"unsupported SSH key type: {keyType}");
+            throw new FormatException($"unsupported SSH key type: {UntrustedText.Quote(keyType)}");
 
         byte[] wireBytes;
         try
@@ -365,7 +365,9 @@ internal static class SshKeyParser
                                        or IndexOutOfRangeException or InvalidCastException
                                        or ArithmeticException)
         {
-            throw new FormatException($"{what}: {ex.Message}", ex);
+            // BouncyCastle names what it could not read (a curve, a key type, a PEM label), which is
+            // the file's own text.
+            throw new FormatException($"{what}: {UntrustedText.Escape(ex.Message, 200)}", ex);
         }
     }
 

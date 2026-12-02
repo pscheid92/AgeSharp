@@ -10,6 +10,12 @@ namespace AgeSharp;
 /// the plugin decides what follows; usually the operation then fails with an
 /// <see cref="AgePluginException"/>. Without callbacks at all, every request is answered as a
 /// failure, as the plugin protocol specifies for a client with no user interface.
+/// <para>
+/// The messages, prompts and labels are the plugin's, passed on as it sent them, as go-age's
+/// client passes them. A host that writes them to a terminal should replace their control
+/// characters first, as go-age's terminal UI does: an escape sequence in a prompt would
+/// otherwise run there.
+/// </para>
 /// </remarks>
 public interface IPluginCallbacks
 {

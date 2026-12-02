@@ -29,7 +29,7 @@ internal sealed class Header
                 // would send people looking for a version problem that does not exist.
                 versionLine.TrimStart().StartsWith("-----BEGIN AGE ENCRYPTED FILE-----", StringComparison.Ordinal)
                     ? "input is ASCII-armored where a binary age header was expected; a detached header is never armored"
-                    : $"unsupported version: {versionLine}");
+                    : $"unsupported version: {UntrustedText.Quote(versionLine)}");
 
         while (true)
         {
@@ -50,7 +50,7 @@ internal sealed class Header
             }
             else
             {
-                throw new AgeFormatException($"unexpected line in header: {line}");
+                throw new AgeFormatException($"unexpected line in header: {UntrustedText.Quote(line)}");
             }
         }
 
@@ -62,7 +62,7 @@ internal sealed class Header
     private static void ParseMacLine(Header header, string line, HeaderReader reader)
     {
         if (!line.StartsWith("--- ", StringComparison.Ordinal))
-            throw new AgeFormatException($"expected MAC line starting with '--- ', got: {line}");
+            throw new AgeFormatException($"expected MAC line starting with '--- ', got: {UntrustedText.Quote(line)}");
 
         var macB64 = line[4..];
 

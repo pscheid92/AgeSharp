@@ -153,7 +153,7 @@ internal static class PluginPrompts
         }
         catch (FormatException)
         {
-            throw new AgePluginException($"confirm option label is not valid unpadded base64: {arg}");
+            throw new AgePluginException($"confirm option label is not valid unpadded base64: {UntrustedText.Quote(arg)}");
         }
     }
 }

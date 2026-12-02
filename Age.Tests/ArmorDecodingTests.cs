@@ -72,15 +72,16 @@ public class ArmorDecodingTests
         Assert.Equal(refused, result.Contains("whitespace after the armor footer"));
     }
 
-    // A byte outside ASCII is named as '?', as it was when a StreamReader decoded the armor.
+    // A byte that is not base64 is named by its value, as the header names one: it may be a
+    // control character, or no character at all.
     [Fact]
-    public void ANonAsciiByteInTheBody_IsNamedAsAQuestionMark()
+    public void AByteInTheBodyThatIsNotBase64_IsNamedByItsValue()
     {
         var armored = Encoding.ASCII.GetBytes(Armor("hello armor"u8));
         var body = Array.IndexOf(armored, (byte)'\n') + 1;
         armored[body] = 0xE9;
 
-        Assert.Contains("invalid character in armor body: '?'", Dearmor(new MemoryStream(armored)));
+        Assert.Contains("invalid character in armor body: 0xE9", Dearmor(new MemoryStream(armored)));
     }
 
     [Theory]

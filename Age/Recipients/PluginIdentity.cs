@@ -106,7 +106,7 @@ public sealed class PluginIdentity : IIdentityWithRecipient
                     // error rather than a replacement.
                     if (args.Length != 1 || args[0] != "0")
                         throw new AgePluginException(
-                            $"file-key stanza has unexpected file index: {string.Join(' ', args)}");
+                            $"file-key stanza has unexpected file index: {UntrustedText.Quote(string.Join(' ', args))}");
 
                     if (result is not null)
                         throw new AgePluginException("duplicate file-key stanza");
@@ -141,8 +141,8 @@ public sealed class PluginIdentity : IIdentityWithRecipient
     {
         conn.WriteStanza("ok", [], []);
 
-        var kind = args.Length > 0 ? $"{args[0]} " : "";
-        throw conn.Failure($"plugin {kind}error: {Encoding.UTF8.GetString(body)}");
+        var kind = args.Length > 0 ? $"{UntrustedText.Escape(args[0])} " : "";
+        throw conn.Failure($"plugin {kind}error: {UntrustedText.Escape(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
     }
 
     internal static string ExtractPluginName(string identity)

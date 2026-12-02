@@ -93,7 +93,7 @@ internal sealed class ArmorDecoder
         // Exactly, as go-age reads it: whitespace may stand on lines of its own before the marker,
         // not in front of it.
         if (line != BeginMarker)
-            throw new AgeFormatException($"expected begin marker, got: {line}");
+            throw new AgeFormatException($"expected begin marker, got: {UntrustedText.Quote(line)}");
 
         _stage = Stage.Body;
     }
@@ -168,7 +168,7 @@ internal sealed class ArmorDecoder
 
         var invalid = line.IndexOfAnyExcept(Base64Bytes);
         if (invalid >= 0)
-            throw new AgeFormatException($"invalid character in armor body: '{Text(line.Slice(invalid, 1))}'");
+            throw new AgeFormatException($"invalid character in armor body: 0x{line[invalid]:X2}");
     }
 
     // The text of a line that is not on the hot path, or the part of one an error names. A byte

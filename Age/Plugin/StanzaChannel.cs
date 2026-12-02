@@ -119,7 +119,7 @@ internal sealed class StanzaChannel
             return null;
 
         if (!line.StartsWith("-> ", StringComparison.Ordinal))
-            throw new AgePluginException($"expected stanza prefix '-> ', got: {line}");
+            throw new AgePluginException($"expected stanza prefix '-> ', got: {UntrustedText.Quote(line)}");
 
         var parts = line[3..].Split(' ');
 
