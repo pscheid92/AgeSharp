@@ -104,15 +104,29 @@ internal sealed class PluginConnection : IDisposable
             }
         }
 
-        string tail;
+        string[] tail;
 
         lock (_stderrTail)
-            tail = _stderrTail.Count == 0 ? "" : string.Join('\n', _stderrTail);
+            tail = [.. _stderrTail];
 
-        var full = tail.Length == 0 ? message : $"{message}; plugin stderr:\n{tail}";
+        var full = WithStderr(message, tail);
 
         return inner is null ? new AgePluginException(full) : new AgePluginException(full, inner);
     }
+
+    /// <summary>
+    /// The message with the plugin's last lines of stderr under it, or as it is when there are
+    /// none.
+    /// </summary>
+    /// <remarks>
+    /// The lines are the plugin's, so each is written out as untrusted text and cut to a
+    /// length; the line breaks between them are this method's own.
+    /// </remarks>
+    internal static string WithStderr(string message, IReadOnlyCollection<string> lines) =>
+        lines.Count == 0 ? message : $"{message}; plugin stderr:\n{string.Join('\n', lines.Select(line => UntrustedText.Escape(line)))}";
+
+    /// <summary>How much of a plugin's own error message is shown: a sentence or a few, not a screen.</summary>
+    internal const int LongestErrorShown = 500;
 
     /// <summary>
     /// Test constructor: uses provided streams, no process.

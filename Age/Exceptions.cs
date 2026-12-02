@@ -85,12 +85,19 @@ public class NoIdentityMatchException : AgeException
     /// <summary>Why each identity did not match, in the order they were tried.</summary>
     public IReadOnlyList<IdentityMismatch> Mismatches { get; }
 
+    private const int MostTypesShown = 8;
+    private const int LongestTypeShown = 32;
+
     private static string Describe(IReadOnlyList<string> stanzaTypes, IReadOnlyList<IdentityMismatch> mismatches)
     {
         ArgumentNullException.ThrowIfNull(stanzaTypes);
         ArgumentNullException.ThrowIfNull(mismatches);
 
-        var has = stanzaTypes.Count == 0 ? "no stanzas" : string.Join(", ", stanzaTypes.Distinct(StringComparer.Ordinal));
+        // The types are the file's to choose: each is shown up to a length, and so is the list.
+        // StanzaTypes holds them whole.
+        var types = stanzaTypes.Distinct(StringComparer.Ordinal).ToList();
+        var shown = string.Join(", ", types.Take(MostTypesShown).Select(t => UntrustedText.Escape(t, LongestTypeShown)));
+        var has = types.Count == 0 ? "no stanzas" : types.Count > MostTypesShown ? $"{shown} and {types.Count - MostTypesShown} more" : shown;
         var why = mismatches.Select(m => $"{m.Description}: {m.Explanation}");
 
         return string.Join("; ", ["no identity matched any recipient stanza", $"the file has {has}", .. why]);

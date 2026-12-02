@@ -132,7 +132,7 @@ public sealed class PluginRecipient : IRecipientWithLabels
                 case "error":
                     // Acknowledged first, as the spec requires and go-age does, then fatal.
                     conn.WriteStanza("ok", [], []);
-                    throw conn.Failure($"plugin error: {Encoding.UTF8.GetString(body)}");
+                    throw conn.Failure($"plugin error: {UntrustedText.Escape(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
 
                 case "done":
                     return result.Count > 0
@@ -153,7 +153,7 @@ public sealed class PluginRecipient : IRecipientWithLabels
 
         // One file key was sent, so 0 is the only index the plugin may answer with.
         if (args[0] != "0")
-            throw new AgePluginException($"recipient-stanza has unexpected file index: {args[0]}");
+            throw new AgePluginException($"recipient-stanza has unexpected file index: {UntrustedText.Quote(args[0])}");
 
         var stanzaType = args[1];
         var stanzaArgs = args.Length > 2 ? args[2..] : [];

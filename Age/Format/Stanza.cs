@@ -103,7 +103,7 @@ public sealed class Stanza
         var line = reader.ReadLine() ?? throw new AgeFormatException("unexpected end of header while reading stanza");
 
         if (!line.StartsWith("-> ", StringComparison.Ordinal))
-            throw new AgeFormatException($"expected stanza prefix '-> ', got: {line}");
+            throw new AgeFormatException($"expected stanza prefix '-> ', got: {UntrustedText.Quote(line)}");
 
         var parts = line[3..].Split(' ');
 
