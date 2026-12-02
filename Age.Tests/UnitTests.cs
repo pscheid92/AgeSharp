@@ -243,16 +243,6 @@ public class HeaderReaderTests
     }
 
     [Fact]
-    public void PushBack_Returns_Pushed_Line_Then_Resumes()
-    {
-        var stream = new MemoryStream("line2\n"u8.ToArray());
-        var reader = new HeaderReader(stream);
-        reader.PushBack("line1");
-        Assert.Equal("line1", reader.ReadLine());
-        Assert.Equal("line2", reader.ReadLine());
-    }
-
-    [Fact]
     public void RawBytes_Tracks_All_Bytes_Read()
     {
         var content = "abc\ndef\n"u8.ToArray();

@@ -15,7 +15,6 @@ internal sealed class HeaderReader(Stream stream, AgeDecryptOptions? options = n
     private readonly HeaderLineFramer _framer = new((options ?? AgeDecryptOptions.Default).MaxHeaderBytes);
 
     private Queue<string>? _prefilled;
-    private string? _pushedBack;
 
     /// <summary>The limits the header is parsed under.</summary>
     public AgeDecryptOptions Options { get; } = options ?? AgeDecryptOptions.Default;
@@ -24,20 +23,10 @@ internal sealed class HeaderReader(Stream stream, AgeDecryptOptions? options = n
     public ReadOnlySpan<byte> RawBytes =>
         _framer.RawBytes;
 
-    /// <summary>Pushes a line back, so the next <see cref="ReadLine"/> returns it.</summary>
-    public void PushBack(string line) =>
-        _pushedBack = line;
-
     /// <summary>The next header line without its LF, or null at the end.</summary>
     /// <exception cref="AgeFormatException">The line breaks the header's rules.</exception>
     public string? ReadLine()
     {
-        if (_pushedBack is { } pushed)
-        {
-            _pushedBack = null;
-            return pushed;
-        }
-
         if (_prefilled is not null)
             return _prefilled.TryDequeue(out var line) ? line : null;
 
