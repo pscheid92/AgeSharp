@@ -595,8 +595,10 @@ public class SshRsaRecipientIdentityTests
 
         var wireBytes = OpenSshPublicKeyUtilities.EncodePublicKey(kp.Public);
 
-        Assert.Throws<ArgumentException>(() =>
-            new SshRsaRecipient((RsaKeyParameters)kp.Public, wireBytes));
+        // Refused where it is read; an identity's own recipient is refused when it wraps
+        // (DocumentedExceptionsTests).
+        var ex = Assert.Throws<FormatException>(() => SshRsaRecipient.Parse($"ssh-rsa {Convert.ToBase64String(wireBytes)}"));
+        Assert.Equal("RSA key must be at least 2048 bits, got 1024", ex.Message);
     }
 
     [Fact]

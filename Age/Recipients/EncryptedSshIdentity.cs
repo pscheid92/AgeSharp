@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using AgeSharp.Crypto;
 using AgeSharp;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace AgeSharp;
 
@@ -30,8 +31,13 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
         _keyType = SshKeyParser.KeyTypeOfWireBytes(protectedKey.PublicKey);
         _tag = SshKeyParser.ComputeTag(protectedKey.PublicKey);
 
-        var authorizedKeysLine = $"{_keyType} {Convert.ToBase64String(protectedKey.PublicKey)}";
-        _recipient = Recipients.ParseSsh(authorizedKeysLine);
+        var (_, wireBytes, publicKey) = SshKeyParser.ParsePublicKey($"{_keyType} {Convert.ToBase64String(protectedKey.PublicKey)}");
+
+        // An identity's recipient, so an RSA key of any size has one, as SshRsaIdentity's has:
+        // go-age decrypts with a small RSA key, protected or not, and refuses only to wrap to it.
+        _recipient = publicKey is Ed25519PublicKeyParameters ed25519
+            ? SshEd25519Recipient.From(wireBytes, ed25519)
+            : new SshRsaRecipient((RsaKeyParameters)publicKey, wireBytes);
     }
 
     private readonly IRecipient _recipient;

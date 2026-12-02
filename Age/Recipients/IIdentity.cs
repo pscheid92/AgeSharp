@@ -51,6 +51,8 @@ public interface IIdentity : IDisposable
     /// </summary>
     bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
+        ArgumentNullException.ThrowIfNull(stanzas);
+
         foreach (var stanza in stanzas)
         {
             if (TryUnwrap(stanza, fileKey))

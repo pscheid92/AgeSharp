@@ -32,6 +32,8 @@ public sealed class P256TagRecipient : IRecipient
     /// <exception cref="FormatException">The string is not a valid tagged P-256 recipient.</exception>
     public static P256TagRecipient Parse(string s)
     {
+        ArgumentNullException.ThrowIfNull(s);
+
         var (hrp, data) = Bech32.Decode(s);
 
         if (hrp != Hrp)

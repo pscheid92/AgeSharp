@@ -27,6 +27,8 @@ public static class SshIdentity
     /// </exception>
     public static IIdentity Parse(string pemText)
     {
+        ArgumentNullException.ThrowIfNull(pemText);
+
         var (keyType, publicWireBytes, privateKey) = SshKeyParser.ParsePrivateKey(pemText);
 
         return keyType switch

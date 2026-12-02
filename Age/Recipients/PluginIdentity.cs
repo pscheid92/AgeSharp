@@ -56,8 +56,11 @@ public sealed class PluginIdentity : IIdentityWithRecipient
 
     /// <summary>Tries to unwrap a single stanza by running the plugin binary.</summary>
     /// <exception cref="AgePluginException">The plugin failed, misbehaved, or reported an internal error.</exception>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) =>
-        TryUnwrap([stanza], fileKey);
+    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+    {
+        ArgumentNullException.ThrowIfNull(stanza);
+        return TryUnwrap([stanza], fileKey);
+    }
 
     /// <summary>
     /// Tries to unwrap any of the stanzas in a single plugin session — one
@@ -66,6 +69,8 @@ public sealed class PluginIdentity : IIdentityWithRecipient
     /// <exception cref="AgePluginException">The plugin failed, misbehaved, or reported an internal error.</exception>
     public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
+        ArgumentNullException.ThrowIfNull(stanzas);
+
         using var conn = new PluginConnection(PluginName, "identity-v1");
         return FileKey.Deliver(UnwrapWithConnection(conn, stanzas), fileKey);
     }
@@ -110,6 +115,11 @@ public sealed class PluginIdentity : IIdentityWithRecipient
 
                     if (result is not null)
                         throw new AgePluginException("duplicate file-key stanza");
+
+                    // The plugin's mistake, so said here: left to the caller's buffer it would
+                    // come out as a malformed file.
+                    if (body.Length != FileKey.Size)
+                        throw new AgePluginException($"the plugin sent a file key of {body.Length} bytes; a file key is {FileKey.Size} bytes");
 
                     result = body;
                     conn.WriteStanza("ok", [], []);
