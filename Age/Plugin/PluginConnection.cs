@@ -59,29 +59,17 @@ internal sealed class PluginConnection : IDisposable
         _channel = new StanzaChannel(_process.StandardOutput, _process.StandardInput.BaseStream, peer: "plugin");
 
         // Drained off-thread: an undrained stderr pipe deadlocks once the plugin writes past the
-        // OS buffer (65536 bytes on macOS and Linux). The tail is kept for error messages.
-        _process.ErrorDataReceived += (_, e) =>
-        {
-            if (e.Data is null)
-                return;
-
-            lock (_stderrTail)
-            {
-                _stderrTail.Enqueue(e.Data);
-
-                while (_stderrTail.Count > StderrTailLines)
-                    _stderrTail.Dequeue();
-            }
-        };
-
-        _process.BeginErrorReadLine();
+        // OS buffer (65536 bytes on macOS and Linux). The tail is kept for error messages, and
+        // no more than the tail: the framework's line reader would gather a line of any length.
+        var stderr = _process.StandardError;
+        _stderrDrained = Task.Run(() => _stderr.DrainAsync(stderr.BaseStream, stderr.CurrentEncoding, _stderrClosed.Token));
     }
-
-    private const int StderrTailLines = 20;
 
     private const int StderrFlushMilliseconds = 500;
 
-    private readonly Queue<string> _stderrTail = new();
+    private readonly StderrTail _stderr = new();
+    private readonly Task _stderrDrained = Task.CompletedTask;
+    private readonly CancellationTokenSource _stderrClosed = new();
 
     /// <summary>
     /// Builds an <see cref="AgePluginException"/> carrying the last few lines the plugin wrote to
@@ -90,30 +78,14 @@ internal sealed class PluginConnection : IDisposable
     /// </summary>
     internal AgePluginException Failure(string message, Exception? inner = null)
     {
-        // BeginErrorReadLine delivers asynchronously, so the plugin's last words may not have
-        // arrived yet. WaitForExit(int) does not flush the async readers; WaitForExitAsync waits
-        // for them to reach the end of stderr, which a background agent the plugin started may
-        // hold open for as long as it lives, so that wait has a deadline too.
+        // The drain runs beside this thread, so the plugin's last words may not have arrived
+        // yet. Once the plugin has exited the drain is given a moment to reach the end of
+        // stderr, and no longer: a background agent the plugin started may hold stderr open for
+        // as long as it lives.
         if (_process is not null && _process.WaitForExit(StderrFlushMilliseconds))
-        {
-            using var flushed = new CancellationTokenSource(StderrFlushMilliseconds);
+            Task.WaitAny([_stderrDrained], StderrFlushMilliseconds);
 
-            try
-            {
-                _process.WaitForExitAsync(flushed.Token).GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException)
-            {
-                // Something still holds stderr: what has arrived is what there is to show.
-            }
-        }
-
-        string[] tail;
-
-        lock (_stderrTail)
-            tail = [.. _stderrTail];
-
-        var full = WithStderr(message, tail);
+        var full = WithStderr(message, _stderr.Lines());
 
         return inner is null ? new AgePluginException(full) : new AgePluginException(full, inner);
     }
@@ -214,7 +186,21 @@ internal sealed class PluginConnection : IDisposable
             }
         }
 
+        // The drain ends by itself where stderr ends. Where something still holds stderr open,
+        // it is ended here, and the pipe closed under it.
+        _stderrClosed.Cancel();
+
+        try
+        {
+            _process.StandardError.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Closed already, or the process went before its pipes were set up.
+        }
+
         _process.Dispose();
+        _stderrClosed.Dispose();
     }
 
     private const int ExitGraceMilliseconds = 5000;

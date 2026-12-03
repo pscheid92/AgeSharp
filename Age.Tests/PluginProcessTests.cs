@@ -247,6 +247,40 @@ public class PluginProcessTests
         }
     }
 
+    // A plugin may write to stderr as much as it likes, on one line. All of it is read, so the
+    // plugin is never left blocked on a full pipe, and the client keeps the start of the line
+    // and no more (StderrTailTests holds the bound itself).
+    [SkippableFact]
+    public void APluginThatFloodsStderrOnOneLine_IsReadToTheEnd_AndTheLineIsShownCut()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "the planted plugin is a shell script");
+
+        var dir = NewTempDir();
+        var originalPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+        var name = "flood" + Guid.NewGuid().ToString("N")[..8];
+        var done = Path.Combine(dir, "wrote-it-all");
+
+        // The marker is written only after the last byte went down the pipe: forty times what
+        // the pipe holds, so a client that did not read would leave the plugin stuck before it.
+        PlantScript(dir, $"age-plugin-{name}", $"head -c 4000000 /dev/zero | tr '\\0' 'x' >&2\ntouch '{done}'\nexit 1\n");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", $"{dir}{Path.PathSeparator}{originalPath}");
+            var recipient = PluginRecipient.Parse(Bech32.Encode($"age1{name}", [0x01]));
+
+            var ex = Assert.Throws<AgePluginException>(() => recipient.Wrap(new byte[16]));
+
+            Assert.True(File.Exists(done), "the plugin never got to the end of what it had to write");
+            Assert.EndsWith($"; plugin stderr:\n{new string('x', UntrustedText.Limit)}…", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            TryDeleteTempDir(dir);
+        }
+    }
+
     // --- The positive half: a plugin genuinely on PATH runs, over a real pipe ---
 
     // The tests above prove a planted binary is *not* run. This proves the fix did not simply
