@@ -189,15 +189,7 @@ internal sealed class PluginConnection : IDisposable
         // The drain ends by itself where stderr ends. Where something still holds stderr open,
         // it is ended here, and the pipe closed under it.
         _stderrClosed.Cancel();
-
-        try
-        {
-            _process.StandardError.Dispose();
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
-        {
-            // Closed already, or the process went before its pipes were set up.
-        }
+        _process.StandardError.Dispose();
 
         _process.Dispose();
         _stderrClosed.Dispose();
