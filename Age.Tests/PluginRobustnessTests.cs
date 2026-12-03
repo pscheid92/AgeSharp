@@ -26,7 +26,7 @@ public class PluginRobustnessTests
         var conn = Scripted("-> recipient-stanza 0 bad\n!!!!not base64!!!!\n");
 
         var ex = Assert.Throws<AgePluginException>(() => recipient.WrapWithConnection(conn, new byte[16]));
-        Assert.Contains("invalid stanza body", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("plugin sent a malformed stanza: invalid base64 input", ex.Message);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class PluginRobustnessTests
         var conn = Scripted("-> recipient-stanza 0 X25519  extra\nQUFBQQ\n");
 
         var ex = Assert.Throws<AgePluginException>(() => recipient.WrapWithConnection(conn, new byte[16]));
-        Assert.Contains("empty stanza", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("plugin sent a malformed stanza: stanza type/argument cannot be empty", ex.Message);
     }
 
     [Fact]

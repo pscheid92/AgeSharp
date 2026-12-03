@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using AgeSharp.Crypto;
 
 namespace AgeSharp;
@@ -36,6 +37,9 @@ internal sealed class PluginConnection : IDisposable
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // Latin-1, so that each byte of the plugin's output reaches the stanza rules as
+            // itself, to be refused there if it is not ASCII. Its stderr is text for people.
+            StandardOutputEncoding = Encoding.Latin1,
             UseShellExecute = false,
             CreateNoWindow = true,
             // Don't hand the plugin the caller's working directory either; go-age uses
@@ -168,8 +172,18 @@ internal sealed class PluginConnection : IDisposable
 
     /// <summary>The plugin's next stanza, or null where its output ends.</summary>
     /// <exception cref="AgePluginException">The plugin wrote something that is not a stanza.</exception>
-    public (string Type, string[] Args, byte[] Body)? ReadStanza() =>
-        _channel.Read();
+    public (string Type, string[] Args, byte[] Body)? ReadStanza()
+    {
+        try
+        {
+            return _channel.Read();
+        }
+        catch (EndOfStreamException ex)
+        {
+            // A plugin that died mid-stanza: as when it dies between two, its stderr says why.
+            throw Failure(ex.Message);
+        }
+    }
 
     public void Dispose()
     {

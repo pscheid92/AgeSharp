@@ -35,14 +35,24 @@ internal static class PluginTargets
         var code = Build().Run([StateMachine(data[0])], new MemoryStream(data, 1, data.Length - 1), new MemoryStream(), stderr);
         if (code is < 0 or > 4)
             throw new Finding("exit code", $"the plugin ended with {code}, not one of its exit codes:\n{stderr}");
-        return code == 0 ? "ok" : $"exit {code}: {Outcomes.Words(stderr.ToString())}";
+        if (code == 0)
+            return "ok";
+
+        // A malformed stanza is reported in two halves, who sent it and what is wrong with it,
+        // and it is the second that tells one kind from another. Only there: other messages
+        // go on to repeat the input after their colon, and every mutant would be an outcome.
+        var said = stderr.ToString().Split(": ", 2);
+        var lead = Outcomes.Words(said[0]);
+        var what = said.Length > 1 && lead.EndsWith("malformed stanza", StringComparison.Ordinal) ? " / " + Outcomes.Words(said[1]) : "";
+        return $"exit {code}: {lead}{what}";
     }
 
     public static string Client(byte[] data)
     {
         if (data.Length == 0)
             return "empty";
-        using var conn = new PluginConnection(new StreamReader(new MemoryStream(data, 1, data.Length - 1), Encoding.ASCII), new StringWriter());
+        // Latin-1, as the client reads a plugin's output: each byte reaches the stanza rules as itself.
+        using var conn = new PluginConnection(new StreamReader(new MemoryStream(data, 1, data.Length - 1), Encoding.Latin1), new StringWriter());
         return Outcomes.Expect<AgePluginException>(() => Talk(data[0] % 3, conn, new Callbacks(confirm: true, secret: "secret")));
     }
 

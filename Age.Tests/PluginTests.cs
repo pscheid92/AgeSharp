@@ -1097,7 +1097,7 @@ public class PluginTests
         // Stanza header with no body lines following
         var conn = new PluginConnection(new StringReader("-> test\n"), new StringWriter());
         var ex = Assert.Throws<AgePluginException>(() => conn.ReadStanza());
-        Assert.Contains("unexpected end of stream", ex.Message);
+        Assert.Equal("the plugin's output ended partway through a stanza", ex.Message);
     }
 
     [Fact]

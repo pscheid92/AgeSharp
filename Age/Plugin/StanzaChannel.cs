@@ -109,112 +109,70 @@ internal sealed class StanzaChannel
         return text.Length;
     }
 
+    // A stanza forwarded to a plugin has two arguments more than it had in its header: the
+    // file's index and its own type. So what a header may hold can always be forwarded.
+    private const int MaxArguments = AgeLimits.MaxStanzaArguments + 2;
+
+    private readonly HeaderLineFramer _lines = HeaderLineFramer.ForStanzasAlone();
+
     /// <summary>The peer's next stanza, or null where its output ends.</summary>
+    /// <remarks>
+    /// Read by the header's own parser and line rules (<see cref="Stanza.Read"/>,
+    /// <see cref="HeaderLineFramer"/>), as go-age reads both with one: a line ends at LF only,
+    /// and holds no CR and nothing outside ASCII.
+    /// </remarks>
     /// <exception cref="AgePluginException">The peer wrote something that is not a stanza.</exception>
+    /// <exception cref="EndOfStreamException">The peer's output ended partway through a stanza.</exception>
     public (string Type, string[] Args, byte[] Body)? Read()
     {
-        var line = _reader.ReadLine();
-
-        if (line == null)
-            return null;
-
-        if (!line.StartsWith("-> ", StringComparison.Ordinal))
-            throw new AgePluginException($"expected stanza prefix '-> ', got: {UntrustedText.Quote(line)}");
-
-        var parts = line[3..].Split(' ');
-
-        if (parts.Length < 1 || string.IsNullOrEmpty(parts[0]))
-            throw new AgePluginException("stanza must have at least a type");
-
-        var stanzaType = parts[0];
-        var stanzaArgs = parts.Length > 1 ? parts[1..] : [];
-
-        // Validated here rather than at `new Stanza(...)`, so both plugin types are covered and
-        // a malformed stanza is an AgePluginException rather than a raw ArgumentException.
-        ThrowIfMalformed(stanzaType, "type", _peer);
-
-        foreach (var arg in stanzaArgs)
-            ThrowIfMalformed(arg, "argument", _peer);
-
-        var body = ReadBody();
-
-        return (stanzaType, stanzaArgs, body);
-    }
-
-    /// <summary>
-    /// The string came from the peer, so a bad one means the peer misbehaved. Same rule
-    /// <see cref="Stanza"/> applies to its own input — a space or newline would corrupt the
-    /// framing — but worded to name the peer ("plugin" or "client"), since that is who got it
-    /// wrong here.
-    /// </summary>
-    private static void ThrowIfMalformed(string s, string what, string peer)
-    {
-        if (string.IsNullOrEmpty(s))
-            throw new AgePluginException($"{peer} sent an empty stanza {what}");
-
-        var invalid = Stanza.IndexOfNonVChar(s);
-
-        if (invalid >= 0)
-            throw new AgePluginException(
-                $"{peer} sent an invalid character in a stanza {what}: 0x{(int)s[invalid]:X2}");
-    }
-
-    // The body may be a file key or a secret the user typed: the decoded lines it is assembled
-    // from are cleared once copied, or when reading it fails, as Write clears its buffers.
-    private byte[] ReadBody()
-    {
-        var bodyChunks = new List<byte[]>();
-
         try
         {
-            return ReadBody(bodyChunks);
+            return ReadLine() is { } openingLine
+                ? Stanza.Read(openingLine, () => ReadLine() ?? throw EndedPartway("stanza"), MaxArguments)
+                : null;
         }
-        finally
+        catch (Exception ex) when (ex is AgeFormatException or FormatException)
         {
-            foreach (var chunk in bodyChunks)
-                CryptographicOperations.ZeroMemory(chunk);
+            // The parser's words, with who sent the stanza in front: here a malformed one is the
+            // peer's mistake, not a file's.
+            throw new AgePluginException($"{_peer} sent a malformed stanza: {ex.Message}", ex);
         }
     }
 
-    private byte[] ReadBody(List<byte[]> bodyChunks)
+    // The next line without its LF, or null where the output ends between lines. Read a
+    // character at a time: ReadLine would take a CR for a line ending and hide it.
+    private string? ReadLine()
     {
         while (true)
         {
-            var bodyLine = _reader.ReadLine() ?? throw new AgePluginException("unexpected end of stream while reading stanza body");
+            var c = _reader.Read();
 
-            switch (bodyLine.Length)
-            {
-                case > 64:
-                    throw new AgePluginException("stanza body line exceeds 64 characters");
-                case > 0:
-                    // Decode throws FormatException for malformed, padded and non-canonical input
-                    // alike; the plugin protocol reports all three as AgePluginException.
-                    try
-                    {
-                        bodyChunks.Add(Base64Unpadded.Decode(bodyLine));
-                    }
-                    catch (FormatException ex)
-                    {
-                        throw new AgePluginException($"{_peer} sent an invalid stanza body: {ex.Message}", ex);
-                    }
+            if (c < 0)
+                return AtEnd();
 
-                    break;
-            }
+            // Before it is narrowed to a byte: U+0141 would otherwise pass for an 'A'.
+            if (c > 127)
+                throw new AgePluginException($"{_peer} sent a character outside ASCII: U+{c:X4}");
 
-            if (bodyLine.Length < 64)
-                break;
+            if (_lines.Feed((byte)c) is { } line)
+                return line;
         }
-
-        var totalLen = bodyChunks.Sum(c => c.Length);
-        var body = new byte[totalLen];
-        var pos = 0;
-
-        foreach (var chunk in bodyChunks)
-        {
-            chunk.CopyTo(body, pos);
-            pos += chunk.Length;
-        }
-
-        return body;
     }
+
+    private string? AtEnd()
+    {
+        try
+        {
+            return _lines.FinishAtEnd();
+        }
+        catch (AgeFormatException)
+        {
+            throw EndedPartway("line");
+        }
+    }
+
+    // Not a malformed stanza but a peer that is gone, which each side reports in its own way:
+    // the client with the plugin's stderr, the plugin as a client that went away.
+    private EndOfStreamException EndedPartway(string what) =>
+        new($"the {_peer}'s output ended partway through a {what}");
 }

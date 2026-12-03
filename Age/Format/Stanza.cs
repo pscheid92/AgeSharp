@@ -216,9 +216,8 @@ public sealed class Stanza
     /// index of the first character outside 0x21-0x7E, or -1 if there is none.
     /// </summary>
     /// <remarks>
-    /// Shared with <see cref="AgeSharp.PluginConnection"/>, which applies the same rule to what
-    /// a plugin sends. Only the rule is shared — each site words its own message, because they
-    /// blame different parties: malformed wire data, a bad argument, or a misbehaving plugin.
+    /// Shared with <see cref="AgeSharp.AgePlugin"/>, which applies the same rule to the
+    /// labels a recipient declares.
     /// </remarks>
     internal static int IndexOfNonVChar(ReadOnlySpan<char> s) =>
         s.IndexOfAnyExceptInRange('!', '~');

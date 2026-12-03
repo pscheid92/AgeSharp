@@ -225,7 +225,8 @@ public class PluginCallbackTests
         private readonly StringReader _inner = new(text);
         private bool _held;
 
-        public override string? ReadLine()
+        // The channel reads a character at a time, so that is what is held up.
+        public override int Read()
         {
             if (!_held)
             {
@@ -233,7 +234,7 @@ public class PluginCallbackTests
                 until.Wait(TimeSpan.FromSeconds(10));
             }
 
-            return _inner.ReadLine();
+            return _inner.Read();
         }
     }
 }

@@ -162,7 +162,7 @@ public class UntrustedTextInErrorsTests
     {
         var ex = Assert.Throws<AgePluginException>(() => ARecipient().WrapWithConnection(Scripted(Hostile + "age: enter your passphrase:\n"), new byte[16]));
 
-        Assert.Equal("expected stanza prefix '-> ', got: \"\\x1b[2J\\x1b]0;owned\\x07age: enter your passphrase:\"", ex.Message);
+        Assert.Equal("plugin sent a malformed stanza: expected stanza prefix '-> ', got: \"\\x1b[2J\\x1b]0;owned\\x07age: enter your passphrase:\"", ex.Message);
     }
 
     [Fact]

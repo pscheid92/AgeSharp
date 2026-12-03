@@ -160,19 +160,9 @@ public sealed class PluginRecipient : IRecipientWithLabels
         return new Stanza(stanzaType, stanzaArgs, body);
     }
 
-    internal static string ExtractPluginName(string recipient)
-    {
-        // A plugin recipient HRP is "age1<name>" — "age1yubikey1..." gives name "yubikey". The prefix
-        // check keeps hrp[4..] in range for a short HRP like "age".
-        var (hrp, _) = Bech32.Decode(recipient);
-
-        var name = hrp.StartsWith("age1", StringComparison.Ordinal)
-            ? hrp[4..]
-            : throw new FormatException($"invalid plugin recipient HRP: {hrp}");
-
-        // The name becomes an executable path, so reject path separators before Process.Start.
-        return PluginNameValidator.Validate(name);
-    }
+    // "age1yubikey1…" names the plugin "yubikey".
+    internal static string ExtractPluginName(string recipient) =>
+        PluginKeys.ParseRecipient(recipient).Name;
 
     /// <summary>
     /// Returns the plugin recipient string (public data). A plugin identity's recipient has none,

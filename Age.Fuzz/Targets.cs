@@ -159,7 +159,7 @@ internal static class Outcomes
     {
         Example ??= ex.Message;
         var shape = $"{ex.GetType().Name} at {Site(ex)}";
-        return ex is FormatException && ex.InnerException is { } inner ? shape + " / " + Shape(inner) : shape;
+        return ex is FormatException or AgePluginException && ex.InnerException is { } inner ? shape + " / " + Shape(inner) : shape;
     }
 
     private static string Site(Exception ex)

@@ -144,7 +144,9 @@ public sealed class AgePlugin
         if (stateMachine is not (RecipientV1 or IdentityV1))
             return Fatal($"unknown state machine \"{stateMachine}\"", code: 4);
 
-        using var reader = new StreamReader(input, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        // Latin-1, so that each byte reaches the stanza rules as itself: read as ASCII, a byte
+        // outside it would already be a question mark, and pass.
+        using var reader = new StreamReader(input, Encoding.Latin1, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
         _channel = new StanzaChannel(reader, output, peer: "client");
 
         try
@@ -231,7 +233,7 @@ public sealed class AgePlugin
         {
             for (var i = 0; i < recipientStrings.Count; i++)
             {
-                if (!TryParse(recipientStrings[i], "recipient", i, ParseRecipientData, _recipient, "recipient encodings not supported", out var recipient, out var code))
+                if (!TryParse(recipientStrings[i], "recipient", i, PluginKeys.ParseRecipient, _recipient, "recipient encodings not supported", out var recipient, out var code))
                     return code;
 
                 keys.Add(("recipient", i, recipient));
@@ -239,7 +241,7 @@ public sealed class AgePlugin
 
             for (var i = 0; i < identityStrings.Count; i++)
             {
-                if (!TryParse(identityStrings[i], "identity", i, ParseIdentityData, _identityAsRecipient, "identity encodings not supported", out var recipient, out var code))
+                if (!TryParse(identityStrings[i], "identity", i, PluginKeys.ParseIdentity, _identityAsRecipient, "identity encodings not supported", out var recipient, out var code))
                     return code;
 
                 keys.Add(("identity", i, recipient));
@@ -407,7 +409,7 @@ public sealed class AgePlugin
         {
             for (var i = 0; i < identityStrings.Count; i++)
             {
-                if (!TryParse(identityStrings[i], "identity", i, ParseIdentityData, _identity, "identity encodings not supported", out var identity, out var code))
+                if (!TryParse(identityStrings[i], "identity", i, PluginKeys.ParseIdentity, _identity, "identity encodings not supported", out var identity, out var code))
                     return code;
 
                 identities.Add(identity);
@@ -709,24 +711,6 @@ public sealed class AgePlugin
             code = KeyError(kind, index, ex.Message);
             return false;
         }
-    }
-
-    private static (string Name, byte[] Data) ParseRecipientData(string recipient)
-    {
-        var (hrp, data) = Bech32.Decode(recipient);
-
-        return hrp.StartsWith("age1", StringComparison.Ordinal) && hrp.Length > 4
-            ? (hrp[4..], data)
-            : throw new FormatException($"invalid recipient encoding \"{recipient}\"");
-    }
-
-    private static (string Name, byte[] Data) ParseIdentityData(string identity)
-    {
-        var (hrp, data) = Bech32.Decode(identity);
-
-        return hrp.StartsWith("age-plugin-", StringComparison.Ordinal) && hrp.EndsWith('-') && hrp.Length > 12
-            ? (hrp[11..^1], data)
-            : throw new FormatException("invalid identity encoding");
     }
 
     private int KeyError(string kind, int index, string message)
