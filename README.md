@@ -477,7 +477,7 @@ Everything this library throws while reading or writing a file is an `AgeExcepti
 | `AgeAuthenticationException` | A cryptographic check failed: the header MAC, a payload chunk, or a truncated or extended file. Tampered with or damaged |
 | `NoIdentityMatchException` | None of the identities opened any of the file's stanzas |
 | `AgePluginException` | A plugin failed to start, misbehaved, or reported an error |
-| `AgeException` itself | A caller's mistake found only mid-way, such as recipients with different security labels |
+| `AgeException` itself | A caller's mistake found only mid-way, such as recipients with different security labels, or more recipient stanzas than a header holds |
 
 Parsing a key, recipient or identity from text throws `FormatException`, as .NET's own
 `Parse` methods do.
