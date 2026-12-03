@@ -22,12 +22,14 @@ namespace AgeSharp;
 /// Building a set checks what can be checked without a file key: it is not empty, holds no
 /// null, and a passphrase is not mixed with anything else. The security labels a recipient
 /// declares (post-quantum, a plugin's own) come with its stanzas, so they are compared when
-/// encrypting, and a mix is refused before anything is written.
+/// encrypting, and a mix is refused before anything is written. So is a set that writes more
+/// stanzas than a header holds (1024, as in go-age): by default no implementation would read
+/// the file.
 /// <para>
 /// The two kinds of refusal are told apart by type. Misusing the .NET API (no recipients, a
 /// null one) is an <see cref="ArgumentException"/>; breaking one of age's own rules (a
-/// passphrase not alone, recipients whose labels differ) is an <see cref="AgeException"/>, as
-/// go-age returns an error for it.
+/// passphrase not alone, recipients whose labels differ, too many stanzas) is an
+/// <see cref="AgeException"/>, as go-age returns an error for it.
 /// </para>
 /// <para>
 /// Encrypting does not dispose the streams it is given, nor the recipients.
@@ -179,7 +181,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <param name="plaintext">Read once, start to end.</param>
     /// <param name="ciphertext">Where the file is written.</param>
     /// <param name="options">Whether to armor; binary by default.</param>
-    /// <exception cref="AgeException">The recipients declare different security labels.</exception>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
     public void Encrypt(Stream plaintext, Stream ciphertext, AgeEncryptOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(ciphertext);
@@ -193,7 +195,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// such as secrets or database fields.
     /// </summary>
     /// <remarks>The copy of the plaintext this makes on the way in is cleared before returning.</remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels.</exception>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
     public byte[] Encrypt(ReadOnlySpan<byte> plaintext, AgeEncryptOptions? options = null)
     {
         var copy = plaintext.ToArray();
@@ -218,7 +220,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// Wrapping the file key happens before the first read. For a plugin recipient that is a
     /// synchronous exchange with the plugin's process.
     /// </remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels.</exception>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
     public async Task EncryptAsync(Stream plaintext, Stream ciphertext, AgeEncryptOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ciphertext);
@@ -235,7 +237,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// synchronously or asynchronously. Dispose it when done; that leaves
     /// <paramref name="plaintext"/> open.
     /// </summary>
-    /// <exception cref="AgeException">The recipients declare different security labels.</exception>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
     public Stream EncryptReader(Stream plaintext, AgeEncryptOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
@@ -263,7 +265,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// Once a write has thrown, every later write throws the same exception and disposing writes
     /// nothing more, so a failed file is never completed.
     /// </remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels.</exception>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
     public Stream EncryptWriter(Stream ciphertext, AgeEncryptOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(ciphertext);
@@ -288,7 +290,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// Takes no options: armor wraps a whole age file, which a detached header and payload are
     /// not.
     /// </remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels.</exception>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
     public void EncryptDetached(Stream plaintext, Stream header, Stream payload)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
@@ -304,7 +306,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     }
 
     /// <summary>The asynchronous form of <see cref="EncryptDetached"/>.</summary>
-    /// <exception cref="AgeException">The recipients declare different security labels.</exception>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
     public async Task EncryptDetachedAsync(Stream plaintext, Stream header, Stream payload, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
@@ -352,6 +354,13 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// </remarks>
     private Header BuildHeader(ReadOnlySpan<byte> fileKey)
     {
+        // A header holds so many stanzas and no more: go-age reads no more and, since v1.4.0,
+        // writes no more. Each recipient writes at least one, so their number alone can settle
+        // it, before any of them is asked to wrap: a plugin is not started for a file that
+        // will not be written.
+        if (_members.Length > AgeLimits.MaxRecipientStanzas)
+            throw new AgeException($"too many recipients: {_members.Length}, and a header holds at most {AgeLimits.MaxRecipientStanzas} recipient stanzas");
+
         var header = new Header();
         HashSet<string>? firstLabels = null;
 
@@ -378,6 +387,10 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
                 throw new AgeException(IncompatibleLabels(firstLabels, labelSet));
 
             header.Stanzas.AddRange(stanzas);
+
+            // A recipient may write several stanzas, as a plugin may, so this is known only now.
+            if (header.Stanzas.Count > AgeLimits.MaxRecipientStanzas)
+                throw new AgeException($"too many recipient stanzas: a header holds at most {AgeLimits.MaxRecipientStanzas}");
         }
 
         // Checked again after wrapping, for a custom recipient that writes a scrypt stanza, or

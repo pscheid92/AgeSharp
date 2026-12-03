@@ -477,7 +477,7 @@ Everything this library throws while reading or writing a file is an `AgeExcepti
 | `AgeAuthenticationException` | A cryptographic check failed: the header MAC, a payload chunk, or a truncated or extended file. Tampered with or damaged |
 | `NoIdentityMatchException` | None of the identities opened any of the file's stanzas |
 | `AgePluginException` | A plugin failed to start, misbehaved, or reported an error |
-| `AgeException` itself | A caller's mistake found only mid-way, such as recipients with different security labels |
+| `AgeException` itself | A caller's mistake found only mid-way, such as recipients with different security labels, or more recipient stanzas than a header holds |
 
 Parsing a key, recipient or identity from text throws `FormatException`, as .NET's own
 `Parse` methods do.
@@ -511,7 +511,9 @@ exhaust memory. The limits are options of `AgeDecryptOptions`:
 with.Decrypt(input, output, new AgeDecryptOptions { MaxRecipientStanzas = 4096 });
 ```
 
-Exceeding a limit throws `AgeFormatException`. The age
+Exceeding a limit throws `AgeFormatException`. Encrypting never writes a header past
+the stanza limit: more than 1024 recipient stanzas is an `AgeException`, as in go-age
+from v1.4.0 on, whatever limit a reader might be given. The age
 [specification](https://github.com/C2SP/C2SP/blob/main/age.md) sets no such
 bounds. The three header limits are the ones the Go implementation applies from
 v1.3.2 on, so both accept and reject the same files; the armor line limit is
