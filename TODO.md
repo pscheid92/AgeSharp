@@ -33,6 +33,17 @@ AgeSharp is a library; the command-line tool was removed (use `age` or `rage`).
 - [x] Plugin authoring: the server side of the plugin protocol — `AgePlugin`, after go-age's `plugin` package (handlers that make ordinary recipients and identities, `Run` for recipient-v1 and identity-v1, the user-interaction requests, go-age's exit codes); checked in the tests against go-age's `age`, rage and AgeSharp's client, through a test plugin run as a process
 - [x] Small differences from go-age: a stanza of a protected SSH key's type without arguments is malformed, as in go-age, not skipped; an even RSA exponent in a public key or a PKCS#1 key is refused in Go's words ("incorrect public exponent"), not BouncyCastle's
 
+## go-age 1.4.0 (compared 2026-12-03; each open item is a decision)
+
+go-age v1.4.0 was released on 2026-12-01, and CI runs against it. Already the same in AgeSharp: the bound on an armor line when reading (go-age 1228921; AgeSharp refuses a line over 1024 bytes after reading 4 KiB of it), control characters in a plugin's error (620b91b; AgeSharp writes them out where go-age replaces them), and the SSH recipients' string form (c602496). The payload reader's change (69eda84) has no counterpart: AgeSharp tells a final chunk by reading one byte ahead and never decrypts a chunk twice.
+
+- [ ] Tagged recipients write `p256tagv2` and `mlkem768p256tagv2` stanzas (C2SP/C2SP#402; go-age 1ea02ee, 3b1dac5): the tag is computed from the whole hash of the whole recipient, where the legacy tag used four bytes of the hash (of the P-256 point alone, for the hybrid), so that files to one recipient cannot be linked by trying 2^32 values. AgeSharp writes the legacy `p256tag` and `mlkem768p256tag`, which go-age no longer writes. A change of what AgeSharp writes: an identity that knows only the legacy stanzas ignores the new ones
+- [ ] Refuse to write a header with more than 1024 stanzas (go-age 2fceb23). Checked 2026-12-03: AgeSharp encrypts to 1025 recipients, and then refuses to read the file (`header contains more than 1024 recipient stanzas`), as go-age does
+- [ ] `Passphrase` declares no labels; go-age's passphrase recipient now declares `postquantum` beside its random one (29ead69). No effect on a file, since a passphrase is never mixed with another recipient; it matters to code that reads a recipient's labels
+- [ ] A way to accept post-quantum recipients only, as `age.ParsePostQuantumRecipients` and `tag.ParseHybridRecipient` do, and whether to mark the others obsolete as go-age deprecates its own (b2e1f43). New public API
+- [ ] A plugin's error of several lines: go-age keeps its line breaks and tabs (620b91b), AgeSharp writes them out as `\n` and `\t` on one line
+- [ ] README: the first examples generate X25519 keys; go-age's documentation and `age-keygen` now start from post-quantum ones
+
 ## Tagged recipients, later (from the #104 review)
 
 - [x] One injectable random source for the KEMs, instead of the encapsulation overloads that exist for the known-answer vectors — every `Encapsulate` takes a `SecureRandom`; the vectors pass theirs as a fixed one
