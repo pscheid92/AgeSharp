@@ -23,7 +23,11 @@ internal static class AgeLimits
     /// </summary>
     public const int MaxHeaderBytes = 2 * 1024 * 1024;
 
-    /// <summary>Maximum number of recipient stanzas in a header. 1024, as in go-age.</summary>
+    /// <summary>
+    /// Maximum number of recipient stanzas in a header. 1024, as in go-age. Reading refuses
+    /// more unless <see cref="AgeDecryptOptions.MaxRecipientStanzas"/> says otherwise;
+    /// encrypting never writes more.
+    /// </summary>
     public const int MaxRecipientStanzas = 1024;
 
     /// <summary>Maximum number of arguments on one stanza line. 128, as in go-age.</summary>

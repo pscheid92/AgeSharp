@@ -511,7 +511,9 @@ exhaust memory. The limits are options of `AgeDecryptOptions`:
 with.Decrypt(input, output, new AgeDecryptOptions { MaxRecipientStanzas = 4096 });
 ```
 
-Exceeding a limit throws `AgeFormatException`. The age
+Exceeding a limit throws `AgeFormatException`. Encrypting never writes a header past
+the stanza limit: more than 1024 recipient stanzas is an `AgeException`, as in go-age
+from v1.4.0 on, whatever limit a reader might be given. The age
 [specification](https://github.com/C2SP/C2SP/blob/main/age.md) sets no such
 bounds. The three header limits are the ones the Go implementation applies from
 v1.3.2 on, so both accept and reject the same files; the armor line limit is
