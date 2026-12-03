@@ -178,21 +178,21 @@ public class EncryptedIdentityFileTests
         Assert.Equal([x25519.Recipient.ToString(), pq.Recipient.ToString()], parsed.GetRecipients().Select(r => r.ToString()));
     }
 
-    [SkippableFact]
-    public void Interop_EncryptWithAgeCli_DecryptWithAgeSharp()
+    // age-keygen made X25519 keys until go-age 1.4.0 and makes post-quantum ones since. Each kind
+    // is asked for by name, which both versions understand, and the default is read as whichever
+    // of the two it is.
+    [SkippableTheory]
+    [InlineData("-pq=false", "AGE-SECRET-KEY-1")]
+    [InlineData("-pq", "AGE-SECRET-KEY-PQ-1")]
+    [InlineData("", "AGE-SECRET-KEY-")]
+    public void Interop_AKeyFromAgeKeygen_IsRead_AndKeptInAnEncryptedIdentityFile(string kind, string prefix)
     {
-        Skip.IfNot(AgeCli.Available && AgeCli.KeygenAvailable, "age/age-keygen CLI not found on PATH");
-
-        // Use AgeSharp to encrypt (since age CLI -p requires a terminal for encryption),
-        // then verify CLI can decrypt it, then re-encrypt with CLI using a recipient key,
-        // and verify AgeSharp can parse the identity file after decryption.
-        // This tests the identity file format interop with age-keygen output.
+        Skip.IfNot(AgeCli.KeygenAvailable, "age-keygen not found on PATH");
 
         var tempKey = Path.Combine(Path.GetTempPath(), $"agesharp_test_{Guid.NewGuid()}.txt");
         try
         {
-            // Generate key with age-keygen (tests parsing its output format)
-            var keygenPsi = new ProcessStartInfo(AgeCli.AgeKeygenPath!, $"-o {tempKey}")
+            var keygenPsi = new ProcessStartInfo(AgeCli.AgeKeygenPath!, $"{kind} -o {tempKey}".TrimStart())
             {
                 RedirectStandardError = true,
                 UseShellExecute = false
@@ -203,17 +203,21 @@ public class EncryptedIdentityFileTests
                 Assert.Equal(0, proc.ExitCode);
             }
 
-            // Parse the age-keygen output with AgeSharp
+            // The file as age-keygen wrote it: a date, the public key, and the key.
             var keyText = File.ReadAllText(tempKey);
-            var parsed = Identities.Parse(keyText);
+            var identity = Assert.Single(Identities.Parse(keyText));
 
-            Assert.Single(parsed);
-            Assert.StartsWith("AGE-SECRET-KEY-1", Secret(parsed[0]));
+            Assert.StartsWith(prefix, Secret(identity), StringComparison.Ordinal);
 
-            // Roundtrip: encrypt with AgeSharp, decrypt with AgeSharp
+            // The recipient AgeSharp works out from the key is the one age-keygen wrote beside it.
+            var publicKey = Assert.Single(keyText.Split('\n'), line => line.StartsWith("# public key: ", StringComparison.Ordinal))["# public key: ".Length..].Trim();
+            var recipient = ((IIdentityWithRecipient)identity).Recipient.ToString();
+            Assert.Equal(publicKey, recipient);
+
+            // And the key survives an encrypted identity file.
             var encrypted = EncryptIdentityFile(keyText);
             using var decrypted = Open(encrypted);
-            Assert.Equal(((X25519Identity)parsed[0]).Recipient.ToString(), Assert.Single(decrypted.GetRecipients()).ToString());
+            Assert.Equal(recipient, Assert.Single(decrypted.GetRecipients()).ToString());
         }
         finally
         {
