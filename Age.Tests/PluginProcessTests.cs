@@ -61,17 +61,15 @@ public class PluginProcessTests
     {
         if (OperatingSystem.IsWindows())
         {
-            // `^` escapes `>` for cmd; `echo.` emits a blank line; `more` drains stdin to EOF.
+            // `more` drains stdin to EOF.
             var cmd = Path.Combine(directory, $"age-plugin-{pluginName}.CMD");
             File.WriteAllText(cmd,
                 "@echo off\r\n" +
                 $"echo ran>\"{evidence}\"\r\n" +
                 "for /L %%i in (1,1,200) do echo plugin diagnostic noise 1>&2\r\n" +
-                (labels is null ? "" : $"echo -^> labels {labels}\r\necho.\r\n") +
-                $"echo -^> recipient-stanza 0 {stanzaType}\r\n" +
-                "echo QUFBQQ\r\n" +
-                "echo -^> done\r\n" +
-                "echo.\r\n" +
+                TypeAnswer(directory, pluginName,
+                    (labels is null ? "" : $"-> labels {labels}\n\n") +
+                    $"-> recipient-stanza 0 {stanzaType}\nQUFBQQ\n-> done\n\n") +
                 "more >nul\r\n");
             return cmd;
         }
@@ -87,6 +85,18 @@ public class PluginProcessTests
             // backgrounded drain would take EOF at once and the script would exit under the
             // client's writes.
             "cat >/dev/null\n");
+    }
+
+    /// <summary>
+    /// The line of a Windows plugin script that writes the plugin's answer. The answer is kept
+    /// in a file and written out with <c>type</c>, as it is: cmd's <c>echo</c> ends a line with
+    /// CRLF, and the protocol's lines end with LF alone, so a CR is refused, as go-age refuses it.
+    /// </summary>
+    private static string TypeAnswer(string directory, string pluginName, string answer)
+    {
+        var path = Path.Combine(directory, $"{pluginName}.answer");
+        File.WriteAllText(path, answer);
+        return $"type \"{path}\"\r\n";
     }
 
     // --- S1: plugin binaries must never be resolved from the current working directory ---
@@ -323,10 +333,7 @@ public class PluginProcessTests
         {
             File.WriteAllText(Path.Combine(dir, $"age-plugin-{name}.CMD"),
                 "@echo off\r\n" +
-                "echo -^> recipient-stanza 0 stubborn-type\r\n" +
-                "echo QUFBQQ\r\n" +
-                "echo -^> done\r\n" +
-                "echo.\r\n" +
+                TypeAnswer(dir, name, "-> recipient-stanza 0 stubborn-type\nQUFBQQ\n-> done\n\n") +
                 "ping -n 60 127.0.0.1 >nul\r\n");
         }
         else
@@ -445,10 +452,7 @@ public class PluginProcessTests
         {
             File.WriteAllText(Path.Combine(dir, $"age-plugin-{name}.CMD"),
                 "@echo off\r\n" +
-                "echo -^> file-key 0\r\n" +
-                $"echo {encodedKey}\r\n" +
-                "echo -^> done\r\n" +
-                "echo.\r\n" +
+                TypeAnswer(dir, name, $"-> file-key 0\n{encodedKey}\n-> done\n\n") +
                 "more >nul\r\n");
         }
         else
