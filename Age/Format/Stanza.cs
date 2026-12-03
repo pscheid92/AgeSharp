@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using AgeSharp.Crypto;
 
 namespace AgeSharp;
@@ -98,60 +99,92 @@ public sealed class Stanza
         writer.Flush();
     }
 
-    internal static Stanza Parse(HeaderReader reader)
+    /// <summary>The next stanza of a header: its opening line and its body.</summary>
+    internal static Stanza Parse(HeaderReader reader) =>
+        Parse(reader.ReadLine() ?? throw new AgeFormatException("unexpected end of header while reading stanza"), reader);
+
+    /// <summary>A stanza of a header whose opening line has been read: the rest is its body.</summary>
+    internal static Stanza Parse(string openingLine, HeaderReader reader)
     {
-        var line = reader.ReadLine() ?? throw new AgeFormatException("unexpected end of header while reading stanza");
+        var (type, args, body) = Read(
+            openingLine,
+            () => reader.ReadLine() ?? throw new AgeFormatException("unexpected end of header while reading stanza body"),
+            reader.Options.MaxStanzaArguments);
 
-        if (!line.StartsWith("-> ", StringComparison.Ordinal))
-            throw new AgeFormatException($"expected stanza prefix '-> ', got: {UntrustedText.Quote(line)}");
+        return new Stanza(type, args, body);
+    }
 
-        var parts = line[3..].Split(' ');
+    /// <summary>
+    /// Reads one stanza, wherever it comes from: a file's header, or the plugin protocol, which
+    /// frames what it says as stanzas too. The rules are age's and the same for both, as go-age
+    /// reads both with one parser.
+    /// </summary>
+    /// <param name="openingLine">The stanza's first line, without its line ending.</param>
+    /// <param name="nextLine">
+    /// The line after the last one read, without its line ending. Where its input has ended, it
+    /// says so by throwing, in its own words.
+    /// </param>
+    /// <param name="maxArguments">The most arguments the stanza may have.</param>
+    /// <exception cref="AgeFormatException">The lines do not make a stanza.</exception>
+    /// <exception cref="FormatException">A body line is not canonical unpadded base64.</exception>
+    internal static (string Type, string[] Args, byte[] Body) Read(string openingLine, Func<string> nextLine, int maxArguments)
+    {
+        if (!openingLine.StartsWith("-> ", StringComparison.Ordinal))
+            throw new AgeFormatException($"expected stanza prefix '-> ', got: {UntrustedText.Quote(openingLine)}");
 
-        if (parts.Length < 1 || string.IsNullOrEmpty(parts[0]))
+        var parts = openingLine[3..].Split(' ');
+
+        if (string.IsNullOrEmpty(parts[0]))
             throw new AgeFormatException("stanza must have at least a type");
 
-        var stanzaType = parts[0];
-        var stanzaArgs = parts.Length > 1 ? parts[1..] : [];
+        var type = parts[0];
+        var args = parts[1..];
 
-        if (stanzaArgs.Length > reader.Options.MaxStanzaArguments)
-            throw new AgeFormatException($"stanza has more than {reader.Options.MaxStanzaArguments} arguments");
+        if (args.Length > maxArguments)
+            throw new AgeFormatException($"stanza has more than {maxArguments} arguments");
 
-        ThrowIfMalformed(stanzaType);
+        ThrowIfMalformed(type);
 
-        foreach (var arg in stanzaArgs)
+        foreach (var arg in args)
             ThrowIfMalformed(arg);
 
-        var body = ReadBody(reader);
-        return new Stanza(stanzaType, stanzaArgs, body);
+        return (type, args, ReadBody(nextLine));
     }
 
     /// <summary>
     /// Reads the <c>*full-line final-line</c> that <see cref="WriteBody"/> writes: full 64-column
     /// lines until one comes up short, which ends the body and may be empty.
     /// </summary>
-    private static byte[] ReadBody(HeaderReader reader)
+    /// <remarks>
+    /// The lines it decodes are cleared once joined, or when reading fails: in the plugin
+    /// protocol a body may be a file key, or a secret the user typed.
+    /// </remarks>
+    private static byte[] ReadBody(Func<string> nextLine)
     {
         var chunks = new List<byte[]>();
-        string line;
 
-        while ((line = ReadBodyLine(reader)).Length == ColumnsPerLine)
-            chunks.Add(Base64Unpadded.Decode(line));
+        try
+        {
+            string line;
 
-        chunks.Add(Base64Unpadded.Decode(line));
-        return Concat(chunks);
-    }
+            do
+            {
+                line = nextLine();
 
-    /// <summary>
-    /// One body line, guaranteed no wider than a full-line — so the caller can read "not full
-    /// width" as "final line" without also having to rule out an over-long one.
-    /// </summary>
-    private static string ReadBodyLine(HeaderReader reader)
-    {
-        var line = reader.ReadLine() ?? throw new AgeFormatException("unexpected end of header while reading stanza body");
+                if (line.Length > ColumnsPerLine)
+                    throw new AgeFormatException($"stanza body line exceeds {ColumnsPerLine} characters");
 
-        return line.Length <= ColumnsPerLine
-            ? line
-            : throw new AgeFormatException($"stanza body line exceeds {ColumnsPerLine} characters");
+                chunks.Add(Base64Unpadded.Decode(line));
+            }
+            while (line.Length == ColumnsPerLine);
+
+            return Concat(chunks);
+        }
+        finally
+        {
+            foreach (var chunk in chunks)
+                CryptographicOperations.ZeroMemory(chunk);
+        }
     }
 
     /// <summary>
@@ -183,9 +216,8 @@ public sealed class Stanza
     /// index of the first character outside 0x21-0x7E, or -1 if there is none.
     /// </summary>
     /// <remarks>
-    /// Shared with <see cref="AgeSharp.PluginConnection"/>, which applies the same rule to what
-    /// a plugin sends. Only the rule is shared — each site words its own message, because they
-    /// blame different parties: malformed wire data, a bad argument, or a misbehaving plugin.
+    /// Shared with <see cref="AgeSharp.AgePlugin"/>, which applies the same rule to the
+    /// labels a recipient declares.
     /// </remarks>
     internal static int IndexOfNonVChar(ReadOnlySpan<char> s) =>
         s.IndexOfAnyExceptInRange('!', '~');

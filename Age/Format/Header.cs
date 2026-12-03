@@ -40,8 +40,7 @@ internal sealed class Header
                 if (header.Stanzas.Count == reader.Options.MaxRecipientStanzas)
                     throw new AgeFormatException($"header contains more than {reader.Options.MaxRecipientStanzas} recipient stanzas");
 
-                reader.PushBack(line);
-                header.Stanzas.Add(Stanza.Parse(reader));
+                header.Stanzas.Add(Stanza.Parse(line, reader));
             }
             else if (line.StartsWith("---", StringComparison.Ordinal))
             {

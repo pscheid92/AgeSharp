@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using AgeSharp.Crypto;
 namespace AgeSharp;
@@ -155,18 +156,14 @@ public sealed class PluginIdentity : IIdentityWithRecipient
         throw conn.Failure($"plugin {kind}error: {UntrustedText.Escape(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
     }
 
+    // "AGE-PLUGIN-YUBIKEY-1…" names the plugin "yubikey".
     internal static string ExtractPluginName(string identity)
     {
-        // A plugin identity HRP is "age-plugin-<name>-" — "AGE-PLUGIN-YUBIKEY-1..." gives "yubikey".
-        // Both affixes are required so hrp[11..^1] cannot run out of range.
-        var (hrp, _) = Bech32.Decode(identity);
+        var (name, data) = PluginKeys.ParseIdentity(identity);
 
-        var name = hrp.StartsWith("age-plugin-", StringComparison.Ordinal) && hrp.EndsWith("-", StringComparison.Ordinal) && hrp.Length > 11
-            ? hrp[11..^1]
-            : throw new FormatException($"invalid plugin identity HRP: {hrp}");
-
-        // The name becomes an executable path, so reject path separators before Process.Start.
-        return PluginNameValidator.Validate(name);
+        // Only the name was wanted, and what the identity carries may be a key.
+        CryptographicOperations.ZeroMemory(data);
+        return name;
     }
 
     /// <summary>

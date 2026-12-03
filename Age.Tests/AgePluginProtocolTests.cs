@@ -35,7 +35,7 @@ public class AgePluginProtocolTests
         ["an empty file key"] = ("recipient-v1", c => c.WriteStanza("wrap-file-key", [], []), 1, "wrap-file-key stanza has 0 bytes of body, want >0"),
         ["done with an argument"] = ("recipient-v1", c => c.WriteStanza("done", ["x"], []), 1, "done stanza has 1 arguments, want 0"),
         ["a client that goes away"] = ("recipient-v1", c => c.WriteStanza("add-recipient", [Recipient], []), 1, "the client went away"),
-        ["something that is not a stanza"] = ("recipient-v1", c => c.WriteStanza("add-recipient", [""], []), 1, "client sent an empty stanza argument"),
+        ["something that is not a stanza"] = ("recipient-v1", c => c.WriteStanza("add-recipient", [""], []), 1, "client sent a malformed stanza: stanza type/argument cannot be empty"),
         ["a stanza answered with fail"] = ("recipient-v1", c => { Request(c, "add-recipient", Recipient); Reply(c, "fail"); }, 1, "expected OK stanza, got \"fail\""),
         ["a stanza answered with a body"] = ("recipient-v1", c => { Request(c, "add-recipient", Recipient); c.WriteStanza("ok", [], [1]); }, 1, "ok stanza has 1 bytes of body, want 0"),
         ["an identity it has no handler for"] = ("recipient-v1", c => { Request(c, "add-identity", Identity); Reply(c, "ok"); }, 3, ""),
@@ -143,7 +143,7 @@ public class AgePluginProtocolTests
         ["a secret with an argument"] = (p => () => p.RequestSecret("pin?"), c => c.WriteStanza("ok", ["x"], [1]), "ok stanza has 1 arguments, want 0"),
         ["a confirmation without a choice"] = (p => () => p.Confirm("sure?", "yes"), c => c.WriteStanza("ok", [], []), "ok stanza has 0 arguments, want 1"),
         ["a client that goes away"] = (p => () => p.DisplayMessage("hi"), _ => { }, "the client went away"),
-        ["something that is not a stanza"] = (p => () => p.DisplayMessage("hi"), c => c.WriteStanza("ok", [""], []), "client sent an empty stanza argument"),
+        ["something that is not a stanza"] = (p => () => p.DisplayMessage("hi"), c => c.WriteStanza("ok", [""], []), "client sent a malformed stanza: stanza type/argument cannot be empty"),
     };
 
     // An answer that breaks the protocol ends the session with 2, and nothing more may be asked.

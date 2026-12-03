@@ -29,6 +29,34 @@ public class HeaderLineFramerTests
         Assert.Throws<AgeFormatException>(() => Feed(new HeaderLineFramer(), "line\r\n"u8));
     }
 
+    // The plugin protocol's lines are split by the same rules, without what belongs to a header:
+    // no byte is kept, since a line may hold a file key and nothing is MAC'd, and no total
+    // applies, since a session has no fixed length.
+    [Fact]
+    public void ForStanzasAlone_TheRulesHold_ButNoByteIsKept_AndNoTotalApplies()
+    {
+        var framer = HeaderLineFramer.ForStanzasAlone();
+        var session = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("-> file-key 0\nAAAAAAAAAAAAAAAAAAAAAA\n", 2)));
+
+        Assert.Equal(["-> file-key 0", "AAAAAAAAAAAAAAAAAAAAAA", "-> file-key 0", "AAAAAAAAAAAAAAAAAAAAAA"], Feed(framer, session));
+        Assert.True(framer.RawBytes.IsEmpty);
+
+        // More than a header's default bound, and more than a small one given to a header.
+        var bounded = new HeaderLineFramer(maxHeaderBytes: 16);
+        Assert.Throws<AgeFormatException>(() => Feed(bounded, session));
+
+        for (var i = 0; i <= AgeLimits.MaxHeaderBytes / session.Length; i++)
+            Feed(framer, session);
+
+        Assert.True(framer.RawBytes.IsEmpty);
+        Assert.Throws<AgeFormatException>(() => Feed(framer, "line\r\n"u8));
+        Assert.Throws<AgeFormatException>(() => Feed(HeaderLineFramer.ForStanzasAlone(), [0x80]));
+
+        var cutOff = HeaderLineFramer.ForStanzasAlone();
+        cutOff.Feed((byte)'x');
+        Assert.Throws<AgeFormatException>(() => cutOff.FinishAtEnd());
+    }
+
     [Fact]
     public void ANonAsciiByteIsRefused()
     {
