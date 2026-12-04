@@ -44,7 +44,10 @@ public class PluginStderrOnABusyThreadPoolTests
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        using var release = new ManualResetEventSlim();
+        // Not disposed: a blocker may reach its wait after the test has let them go.
+        var release = new ManualResetEventSlim();
+        var blockers = ThreadPool.ThreadCount + 500;
+        var blockersLeft = blockers;
         var probeRan = false;
 
         try
@@ -53,8 +56,14 @@ public class PluginStderrOnABusyThreadPoolTests
             var recipient = PluginRecipient.Parse(Bech32.Encode($"age1{name}", [0x01, 0x02, 0x03]));
 
             // Every thread the pool has, and every one it adds while the test runs, waits here.
-            for (var i = 0; i < ThreadPool.ThreadCount + 500; i++)
-                ThreadPool.QueueUserWorkItem(_ => release.Wait());
+            for (var i = 0; i < blockers; i++)
+            {
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    release.Wait();
+                    Interlocked.Decrement(ref blockersLeft);
+                });
+            }
 
             ThreadPool.QueueUserWorkItem(_ => Volatile.Write(ref probeRan, true));
 
@@ -66,7 +75,9 @@ public class PluginStderrOnABusyThreadPoolTests
         }
         finally
         {
+            // The pool is given back as it was found: nothing of this test is left in its queue.
             release.Set();
+            SpinWait.SpinUntil(() => Volatile.Read(ref blockersLeft) == 0, TimeSpan.FromSeconds(30));
             Environment.SetEnvironmentVariable("PATH", originalPath);
 
             try
