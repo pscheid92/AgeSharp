@@ -1,4 +1,4 @@
-# The fixed recipients of go-age's age-plugin-tagtest (go-age v1.3.2, tag/internal/age-plugin-tagtest/plugin-tagtest.go),
+# The fixed recipients of go-age's age-plugin-tagtest (go-age v1.3.2 and v1.4.0, tag/internal/age-plugin-tagtest/plugin-tagtest.go),
 # the identities tagtest.NewClassicIdentity / NewHybridIdentity derive from the seed "age-plugin-tagtest".
 # That plugin decrypts files encrypted to them: age -d -j tagtest.
 p256tag age1tag1qwe0kafsjrar4txm6heqnhpfuggzr0gvznz7fvygxrlq90u5mq2pysxtw6h

@@ -15,7 +15,8 @@ namespace Age.Tests;
 /// The HPKE parts are checked against published known-answer vectors (RFC 9180 for P-256, the
 /// filippo.io/hpke vectors for MLKEM768-P256), and what Wrap produces is opened here with code of the
 /// test's own. The recipients are go-age's age-plugin-tagtest ones; that this plugin decrypts what
-/// AgeSharp encrypts to them was checked outside the suite (go-age's tag/internal/age-plugin-tagtest).
+/// AgeSharp encrypts to them is checked in <see cref="TaggedRecipientInteropTests"/>, where the
+/// plugin is on PATH.
 /// </remarks>
 public class TaggedRecipientTests
 {

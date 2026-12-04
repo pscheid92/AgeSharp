@@ -85,6 +85,26 @@ jobs:
       - name: Check rage
         run: rage --version
 
+      # go-age's test plugin for the tagged recipients (age1tag1…, age1tagpq1…). It holds two fixed keys in
+      # place of a hardware key and decrypts what is encrypted to them, so TaggedRecipientInteropTests has
+      # go-age read what AgeSharp wrote. It is not in go-age's release archives, so it is built from the
+      # source of the same version. The tests skip without it, hence the check.
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install go-age's tagged test plugin
+        shell: bash
+        run: |
+          GOBIN="$RUNNER_TEMP/go-age-plugins" go install "filippo.io/age/tag/internal/age-plugin-tagtest@v${AGE_VERSION}"
+          echo "$RUNNER_TEMP/go-age-plugins" >> "$GITHUB_PATH"
+
+      - name: Check go-age's tagged test plugin
+        shell: bash
+        run: command -v age-plugin-tagtest
+
       - name: Restore dependencies
         run: dotnet restore
 
@@ -141,6 +161,26 @@ jobs:
 
       - name: Check rage
         run: rage --version
+
+      # go-age's test plugin for the tagged recipients (age1tag1…, age1tagpq1…). It holds two fixed keys in
+      # place of a hardware key and decrypts what is encrypted to them, so TaggedRecipientInteropTests has
+      # go-age read what AgeSharp wrote. It is not in go-age's release archives, so it is built from the
+      # source of the same version. The tests skip without it, hence the check.
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install go-age's tagged test plugin
+        shell: bash
+        run: |
+          GOBIN="$RUNNER_TEMP/go-age-plugins" go install "filippo.io/age/tag/internal/age-plugin-tagtest@v${AGE_VERSION}"
+          echo "$RUNNER_TEMP/go-age-plugins" >> "$GITHUB_PATH"
+
+      - name: Check go-age's tagged test plugin
+        shell: bash
+        run: command -v age-plugin-tagtest
 
       - name: Test (portable / BouncyCastle backend)
         run: dotnet test -c Release -p:ForcePortableAead=true -p:TreatWarningsAsErrors=true
