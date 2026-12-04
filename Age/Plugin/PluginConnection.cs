@@ -87,9 +87,9 @@ internal sealed class PluginConnection : IDisposable
         // The drain runs beside this thread, so the plugin's last words may not have arrived
         // yet. Once the plugin has exited the drain is given a moment to reach the end of
         // stderr, and no longer: a background agent the plugin started may hold stderr open for
-        // as long as it lives.
+        // as long as it lives. A connection that has a process has a drain.
         if (_process is not null && _process.WaitForExit(StderrFlushMilliseconds))
-            _stderrDrain?.Join(StderrFlushMilliseconds);
+            _stderrDrain!.Join(StderrFlushMilliseconds);
 
         var full = WithStderr(message, _stderr.Lines());
 
