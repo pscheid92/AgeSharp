@@ -49,7 +49,7 @@ public sealed class P256TagRecipient : IRecipient
     public override string ToString() =>
         Bech32.Encode(Hrp, _compressedPoint);
 
-    /// <summary>Wraps the file key in a <c>p256tag</c> stanza.</summary>
+    /// <summary>Wraps the file key in a <c>p256tagv2</c> stanza.</summary>
     public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) =>
         [WrapOne(fileKey)];
 

@@ -5,7 +5,7 @@ namespace AgeSharp.Crypto;
 
 /// <summary>
 /// The MLKEM768-P256 hybrid KEM of draft-ietf-hpke-pq, for encapsulation only: what the
-/// mlkem768p256tag recipient type seals to. The same construction as X-Wing, with P-256 in place
+/// tagged hybrid recipient (<c>age1tagpq1…</c>) seals to. The same construction as X-Wing, with P-256 in place
 /// of X25519 and its own label.
 /// </summary>
 /// <remarks>

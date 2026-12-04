@@ -205,6 +205,10 @@ by the plugin, through `PluginIdentity`.
 
 - Each stanza carries a tag that lets the hardware recognise it, so anyone who knows
   the public key can tell which files were encrypted to it.
+- The stanzas are `p256tagv2` and `mlkem768p256tagv2`, as go-age writes them from
+  v1.4.0 on. A plugin has to know them to decrypt: age-plugin-yubikey from v0.6.0
+  and age-plugin-se from v0.3.0 do. The legacy `p256tag` and `mlkem768p256tag`
+  stanzas are no longer written.
 - Like `age1pq1…`, an `age1tagpq1…` recipient can't be mixed with classical
   recipients in one file: that would void its post-quantum protection.
 

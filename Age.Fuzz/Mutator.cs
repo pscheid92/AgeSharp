@@ -18,7 +18,7 @@ internal static class Mutator
     [
         "\n", "\r\n", "\r", " ", "\t", "\0", "-> ", "---", "--- ", "=", "==", "AAAA", "////", "+",
         "age-encryption.org/v1", "age-encryption.org/v2", "X25519", "scrypt", "ssh-ed25519", "ssh-rsa",
-        "mlkem768x25519", "p256tag", "mlkem768p256tag", "piv-p256", "grease",
+        "mlkem768x25519", "p256tag", "mlkem768p256tag", "p256tagv2", "mlkem768p256tagv2", "piv-p256", "grease",
         "-----BEGIN AGE ENCRYPTED FILE-----", "-----END AGE ENCRYPTED FILE-----",
         "-----BEGIN OPENSSH PRIVATE KEY-----", "-----END OPENSSH PRIVATE KEY-----",
         "-----BEGIN RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY-----", "Proc-Type: 4,ENCRYPTED",
