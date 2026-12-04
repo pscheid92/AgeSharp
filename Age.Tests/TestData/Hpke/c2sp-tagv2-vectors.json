@@ -1,5 +1,5 @@
 {
-  "source": "The example stanzas of c2sp.org/age, 'The tagged recipient types' (C2SP/C2SP#402), as filippo.io/age v1.4.0 tag/tag_test.go TestTagVectors checks them: the tag of a v2 stanza from its recipient and its enc.",
+  "source": "The example stanzas that C2SP/C2SP#402 adds to c2sp.org/age ('The tagged recipient types'), as filippo.io/age v1.4.0 tag/tag_test.go TestTagVectors checks them: the tag of a v2 stanza from its recipient and its enc. The pull request was still open on 2026-12-04.",
   "vectors": [
     {
       "stanzaType": "p256tagv2",

@@ -259,7 +259,8 @@ public class TaggedRecipientTests
         var stanza = recipient.WrapSingle(new byte[16]);
 
         // p256tagv2, a 4-byte tag, a 65-byte enc, and a 32-byte body (file key and Poly1305 tag).
-        // Never the legacy p256tag, which the spec says implementations MUST NOT produce.
+        // Never the legacy p256tag, which the spec text of C2SP/C2SP#402 says implementations MUST
+        // NOT produce, and go-age no longer writes.
         Assert.Equal("p256tagv2", stanza.Type);
         Assert.Equal(2, stanza.Args.Count);
         Assert.Equal(4, Base64Unpadded.Decode(stanza.Args[0]).Length);
@@ -307,8 +308,8 @@ public class TaggedRecipientTests
         }
     }
 
-    // The spec's example stanzas, which go-age's TestTagVectors checks too: from a recipient and
-    // the enc of a stanza to it, the tag.
+    // The example stanzas of the spec text in C2SP/C2SP#402, which go-age's TestTagVectors checks
+    // too: from a recipient and the enc of a stanza to it, the tag.
     [Theory]
     [InlineData("p256tagv2")]
     [InlineData("mlkem768p256tagv2")]

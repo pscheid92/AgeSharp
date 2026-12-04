@@ -9,8 +9,8 @@ namespace AgeSharp;
 /// tag that lets hardware tell which stanza is its own before asking for user presence.
 /// </summary>
 /// <remarks>
-/// As in c2sp.org/age ("The tagged recipient types") and go-age v1.4.0's
-/// tag.Recipient.WrapWithLabels: the arguments are the tag and enc, both base64, and the body is
+/// As in c2sp.org/age ("The tagged recipient types") as C2SP/C2SP#402 changes it, and go-age
+/// v1.4.0's tag.Recipient.WrapWithLabels: the arguments are the tag and enc, both base64, and the body is
 /// the HPKE ciphertext. The stanzas are the v2 ones, <c>p256tagv2</c> and
 /// <c>mlkem768p256tagv2</c>, and the label is both the HPKE info and the tag's salt.
 /// <code>tag = HKDF-Extract-SHA-256(ikm = enc || SHA-256(recipient), salt = label)[:4]</code>
