@@ -21,12 +21,11 @@ public class StderrTailTests
         var tail = new StderrTail();
         var before = GC.GetAllocatedBytesForCurrentThread();
 
-        // The stream answers at once, so the whole drain runs here, on this thread, and what
-        // this thread allocated is what the drain allocated.
-        var drained = tail.DrainAsync(new Flood(flood), Encoding.UTF8, CancellationToken.None);
+        // The drain runs here, on this thread, so what this thread allocated is what the
+        // drain allocated.
+        tail.Drain(new Flood(flood), Encoding.UTF8);
 
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(drained.IsCompletedSuccessfully);
         Assert.Equal([new string('x', StderrTail.LongestLine)], tail.Lines());
         Assert.InRange(allocated, 0, 1_000_000);
     }
@@ -111,23 +110,24 @@ public class StderrTailTests
     // --- reading the pipe -----------------------------------------------------------------------
 
     [Fact]
-    public async Task ACharacterOfSeveralBytes_ArrivingAByteAtATime_IsReadWhole()
+    public void ACharacterOfSeveralBytes_ArrivingAByteAtATime_IsReadWhole()
     {
         var tail = new StderrTail();
         var text = "Schlüssel nicht gefunden — 🔑\nzweite Zeile\n";
 
-        await tail.DrainAsync(new Trickle(Encoding.UTF8.GetBytes(text)), Encoding.UTF8, CancellationToken.None);
+        tail.Drain(new Trickle(Encoding.UTF8.GetBytes(text)), Encoding.UTF8);
 
         Assert.Equal(["Schlüssel nicht gefunden — 🔑", "zweite Zeile"], tail.Lines());
     }
 
-    // When the client is done with the plugin it closes the pipe under the drain. That ends the
-    // drain; it is nobody's error, and what was read is still there.
+    // The drain runs on a thread of its own, where an exception that got out would end the
+    // process. So a pipe that breaks ends the drain, whatever it breaks with; it is nobody's
+    // error, and what was read is still there.
     [Theory]
     [InlineData(typeof(IOException))]
     [InlineData(typeof(ObjectDisposedException))]
-    [InlineData(typeof(OperationCanceledException))]
-    public async Task APipeThatBreaksOrIsClosed_EndsTheDrainQuietly(Type failure)
+    [InlineData(typeof(InvalidOperationException))]
+    public void APipeThatBreaks_EndsTheDrainQuietly(Type failure)
     {
         var tail = new StderrTail();
         var broken = new Trickle("last words\nand then"u8.ToArray())
@@ -137,25 +137,44 @@ public class StderrTailTests
                 : (Exception)Activator.CreateInstance(failure)!,
         };
 
-        await tail.DrainAsync(broken, Encoding.UTF8, CancellationToken.None);
+        tail.Drain(broken, Encoding.UTF8);
 
         Assert.Equal(["last words", "and then"], tail.Lines());
     }
 
-    [Fact]
-    public async Task ACancelledDrain_Ends()
+    // The pipe is the drain's to close, and nobody else's: closing it from another thread
+    // waits for the read that is under way, for as long as something holds stderr open.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TheDrainClosesThePipe_HoweverItEnds(bool breaks, bool closingFails)
     {
         var tail = new StderrTail();
-        using var cancellation = new CancellationTokenSource();
-        using var silent = new Silent();
+        var pipe = new Trickle("last words\n"u8.ToArray())
+        {
+            AtTheEnd = breaks ? new IOException("broken pipe") : null,
+            OnClose = closingFails ? new IOException("close failed") : null,
+        };
 
-        var drained = tail.DrainAsync(silent, Encoding.UTF8, cancellation.Token);
-        Assert.False(drained.IsCompleted);
+        tail.Drain(pipe, Encoding.UTF8);
 
-        await cancellation.CancelAsync();
-        await drained.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(pipe.Closed);
+        Assert.Equal(["last words"], tail.Lines());
+    }
 
-        Assert.Empty(tail.Lines());
+    // When the client is done with the plugin, something the plugin started may still hold
+    // stderr open. The drain then ends at the next thing it reads, not at the end of stderr.
+    [Fact]
+    public void AStoppedDrain_EndsAtTheNextThingItReads()
+    {
+        var tail = new StderrTail();
+        var endless = new Endless { DuringTheThirdRead = tail.Stop };
+
+        tail.Drain(endless, Encoding.UTF8);
+
+        Assert.Equal(3, endless.Reads);
+        Assert.True(endless.Closed);
     }
 
     /// <summary>So many bytes of <c>x</c> and no line break, answered at once and from no memory of its own.</summary>
@@ -163,12 +182,12 @@ public class StderrTailTests
     {
         private long _left = length;
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override int Read(Span<byte> buffer)
         {
             var count = (int)Math.Min(buffer.Length, _left);
-            buffer.Span[..count].Fill((byte)'x');
+            buffer[..count].Fill((byte)'x');
             _left -= count;
-            return new ValueTask<int>(count);
+            return count;
         }
     }
 
@@ -179,42 +198,57 @@ public class StderrTailTests
 
         public Exception? AtTheEnd { get; init; }
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override int Read(Span<byte> buffer)
         {
-            await Task.Yield();
-
             if (_position == bytes.Length)
                 return AtTheEnd is null ? 0 : throw AtTheEnd;
 
-            buffer.Span[0] = bytes[_position++];
+            buffer[0] = bytes[_position++];
             return 1;
         }
     }
 
-    /// <summary>A pipe nobody writes to: a read ends only when it is cancelled.</summary>
-    private sealed class Silent : ReadOnlyStream
+    /// <summary>A pipe something writes to for ever.</summary>
+    private sealed class Endless : ReadOnlyStream
     {
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public int Reads { get; private set; }
+        public Action? DuringTheThirdRead { get; init; }
+
+        public override int Read(Span<byte> buffer)
         {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            return 0;
+            if (++Reads == 3)
+                DuringTheThirdRead?.Invoke();
+
+            buffer[0] = (byte)'.';
+            return 1;
         }
     }
 
     private abstract class ReadOnlyStream : Stream
     {
+        public bool Closed { get; private set; }
+        public Exception? OnClose { get; init; }
+
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 
-        public abstract override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default);
+        public abstract override int Read(Span<byte> buffer);
 
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("the drain reads asynchronously");
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public override void Flush() { }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            Closed = true;
+
+            if (OnClose is not null)
+                throw OnClose;
+        }
     }
 }

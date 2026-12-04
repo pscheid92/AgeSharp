@@ -32,25 +32,37 @@ internal sealed class StderrTail
     private int _kept;
     private bool _afterCarriageReturn;
 
+    private volatile bool _stopped;
+
     /// <summary>
-    /// Reads the plugin's stderr to its end, or until the pipe is closed under it, keeping the
-    /// last lines.
+    /// Reads the plugin's stderr to its end, keeping the last lines, and closes it. It blocks
+    /// the thread it is called on for as long as stderr is open.
     /// </summary>
     /// <remarks>
+    /// Read with plain blocking reads, on a thread of the caller's that does nothing else. An
+    /// asynchronous read is finished by the thread pool, and a pool with no thread free finishes
+    /// it too late for the error that wanted the lines.
+    /// <para>
+    /// A blocking read cannot be ended from outside: closing the pipe under it waits for the
+    /// read. So the pipe is closed here and nowhere else, when the read comes back: at the end
+    /// of stderr, or at the first thing read after <see cref="Stop"/>.
+    /// </para>
+    /// <para>
     /// Bytes, decoded here: a read of the pipe returns as soon as the plugin has written
     /// anything, and the decoder carries a character that arrives in two reads.
+    /// </para>
     /// </remarks>
-    public async Task DrainAsync(Stream stderr, Encoding encoding, CancellationToken cancellation)
+    public void Drain(Stream stderr, Encoding encoding)
     {
-        var bytes = new byte[4096];
-        var chars = new char[encoding.GetMaxCharCount(bytes.Length)];
-        var decoder = encoding.GetDecoder();
-
         try
         {
-            while (true)
+            var bytes = new byte[4096];
+            var chars = new char[encoding.GetMaxCharCount(bytes.Length)];
+            var decoder = encoding.GetDecoder();
+
+            while (!_stopped)
             {
-                var read = await stderr.ReadAsync(bytes, cancellation).ConfigureAwait(false);
+                var read = stderr.Read(bytes);
 
                 if (read == 0)
                     return;
@@ -58,12 +70,30 @@ internal sealed class StderrTail
                 Append(chars.AsSpan(0, decoder.GetChars(bytes, 0, read, chars, 0, flush: false)));
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        catch
         {
-            // The client is done with the plugin and closed the pipe, or the pipe broke: what
-            // was read is what there is.
+            // The pipe broke: what was read is what there is. Whatever the failure, it ends
+            // here, as an exception that leaves a thread of its own takes the process with it.
+        }
+        finally
+        {
+            try
+            {
+                stderr.Dispose();
+            }
+            catch
+            {
+                // As above.
+            }
         }
     }
+
+    /// <summary>
+    /// The client is done with the plugin: the drain ends at the next thing it reads rather
+    /// than at the end of stderr. That may be late: something the plugin started may hold
+    /// stderr open and say nothing.
+    /// </summary>
+    public void Stop() => _stopped = true;
 
     /// <summary>Takes in what the plugin wrote next. A line ends at LF, at CR, or at the two together.</summary>
     public void Append(ReadOnlySpan<char> text)

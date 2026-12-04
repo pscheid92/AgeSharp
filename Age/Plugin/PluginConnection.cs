@@ -58,18 +58,24 @@ internal sealed class PluginConnection : IDisposable
 
         _channel = new StanzaChannel(_process.StandardOutput, _process.StandardInput.BaseStream, peer: "plugin");
 
-        // Drained off-thread: an undrained stderr pipe deadlocks once the plugin writes past the
-        // OS buffer (65536 bytes on macOS and Linux). The tail is kept for error messages, and
-        // no more than the tail: the framework's line reader would gather a line of any length.
+        // Drained beside this thread: an undrained stderr pipe deadlocks once the plugin writes
+        // past the OS buffer (65536 bytes on macOS and Linux). The tail is kept for error
+        // messages, and no more than the tail: the framework's line reader would gather a line
+        // of any length. On a thread of its own, not the pool's: see StderrTail.Drain. A
+        // background thread, as it may outlive the connection and must not keep the process.
         var stderr = _process.StandardError;
-        _stderrDrained = Task.Run(() => _stderr.DrainAsync(stderr.BaseStream, stderr.CurrentEncoding, _stderrClosed.Token));
+        _stderrDrain = new Thread(() => _stderr.Drain(stderr.BaseStream, stderr.CurrentEncoding))
+        {
+            IsBackground = true,
+            Name = $"{binaryName} stderr",
+        };
+        _stderrDrain.Start();
     }
 
     private const int StderrFlushMilliseconds = 500;
 
     private readonly StderrTail _stderr = new();
-    private readonly Task _stderrDrained = Task.CompletedTask;
-    private readonly CancellationTokenSource _stderrClosed = new();
+    private readonly Thread? _stderrDrain;
 
     /// <summary>
     /// Builds an <see cref="AgePluginException"/> carrying the last few lines the plugin wrote to
@@ -81,9 +87,9 @@ internal sealed class PluginConnection : IDisposable
         // The drain runs beside this thread, so the plugin's last words may not have arrived
         // yet. Once the plugin has exited the drain is given a moment to reach the end of
         // stderr, and no longer: a background agent the plugin started may hold stderr open for
-        // as long as it lives.
+        // as long as it lives. A connection that has a process has a drain.
         if (_process is not null && _process.WaitForExit(StderrFlushMilliseconds))
-            Task.WaitAny([_stderrDrained], StderrFlushMilliseconds);
+            _stderrDrain!.Join(StderrFlushMilliseconds);
 
         var full = WithStderr(message, _stderr.Lines());
 
@@ -186,13 +192,12 @@ internal sealed class PluginConnection : IDisposable
             }
         }
 
-        // The drain ends by itself where stderr ends. Where something still holds stderr open,
-        // it is ended here, and the pipe closed under it.
-        _stderrClosed.Cancel();
-        _process.StandardError.Dispose();
+        // The drain ends by itself where stderr ends, and closes the pipe. Where something the
+        // plugin started still holds stderr open, the drain's thread and the pipe stay until
+        // that lets go: the pipe cannot be closed under a read without waiting for the read.
+        _stderr.Stop();
 
         _process.Dispose();
-        _stderrClosed.Dispose();
     }
 
     private const int ExitGraceMilliseconds = 5000;
