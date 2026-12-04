@@ -20,7 +20,7 @@ internal enum P256Backend
 
 /// <summary>
 /// DHKEM(P-256, HKDF-SHA256), the KEM of RFC 9180, section 4.1, for encapsulation only: what
-/// the p256tag recipient type seals to.
+/// the tagged P-256 recipient (<c>age1tag1…</c>) seals to.
 /// </summary>
 /// <remarks>
 /// Ported from filippo.io/hpke v0.4.0 (kem.go, dhKEMPublicKey.encap), which go-age uses, and
@@ -158,7 +158,7 @@ internal static class DhKemP256
     }
 
     /// <summary>
-    /// The uncompressed form of a compressed P-256 point, as the p256tag recipient is encoded.
+    /// The uncompressed form of a compressed P-256 point, as the tagged P-256 recipient is encoded.
     /// </summary>
     /// <exception cref="FormatException">The bytes are not a compressed point on P-256.</exception>
     internal static byte[] Decompress(ReadOnlySpan<byte> compressed)

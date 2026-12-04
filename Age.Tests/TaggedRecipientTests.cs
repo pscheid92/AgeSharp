@@ -258,8 +258,10 @@ public class TaggedRecipientTests
 
         var stanza = recipient.WrapSingle(new byte[16]);
 
-        // p256tag, a 4-byte tag, a 65-byte enc, and a 32-byte body (file key and Poly1305 tag).
-        Assert.Equal("p256tag", stanza.Type);
+        // p256tagv2, a 4-byte tag, a 65-byte enc, and a 32-byte body (file key and Poly1305 tag).
+        // Never the legacy p256tag, which the spec text of C2SP/C2SP#402 says implementations MUST
+        // NOT produce, and go-age no longer writes.
+        Assert.Equal("p256tagv2", stanza.Type);
         Assert.Equal(2, stanza.Args.Count);
         Assert.Equal(4, Base64Unpadded.Decode(stanza.Args[0]).Length);
         Assert.Equal(65, Base64Unpadded.Decode(stanza.Args[1]).Length);
@@ -274,7 +276,7 @@ public class TaggedRecipientTests
 
         var stanza = recipient.WrapSingle(new byte[16]);
 
-        Assert.Equal("mlkem768p256tag", stanza.Type);
+        Assert.Equal("mlkem768p256tagv2", stanza.Type);
         Assert.Equal(2, stanza.Args.Count);
         Assert.Equal(4, Base64Unpadded.Decode(stanza.Args[0]).Length);
         Assert.Equal(1153, Base64Unpadded.Decode(stanza.Args[1]).Length);
@@ -285,23 +287,42 @@ public class TaggedRecipientTests
     [Fact]
     public void TheTag_IsTheSpecsHkdfExtract_OverEncAndTheRecipientHash()
     {
-        // tag = HKDF-Extract-SHA-256(ikm = enc || SHA-256(recipient)[:4], salt = label)[:4], with
-        // the hybrid hashing only its P-256 point.
+        // tag = HKDF-Extract-SHA-256(ikm = enc || SHA-256(recipient), salt = label)[:4], the
+        // whole hash of the whole recipient encoding: the compressed point, and for the hybrid
+        // all 1249 bytes. The legacy tag hashed four bytes of it, of the P-256 point alone for
+        // the hybrid, which let anyone link files to one recipient by trying 2^32 values.
         var classic = P256TagRecipient.Parse(GoAgeRecipients().Classic);
         var hybrid = MlKem768P256TagRecipient.Parse(GoAgeRecipients().Hybrid);
 
-        AssertTag(classic.WrapSingle(new byte[16]), "age-encryption.org/p256tag", Bech32.Decode(GoAgeRecipients().Classic).Data);
-        AssertTag(hybrid.WrapSingle(new byte[16]), "age-encryption.org/mlkem768p256tag", Bech32.Decode(GoAgeRecipients().Hybrid).Data[1184..]);
+        AssertTag(classic.WrapSingle(new byte[16]), "age-encryption.org/p256tagv2", Bech32.Decode(GoAgeRecipients().Classic).Data);
+        AssertTag(hybrid.WrapSingle(new byte[16]), "age-encryption.org/mlkem768p256tagv2", Bech32.Decode(GoAgeRecipients().Hybrid).Data);
 
-        static void AssertTag(Stanza stanza, string label, byte[] hashed)
+        static void AssertTag(Stanza stanza, string label, byte[] recipient)
         {
             var enc = Base64Unpadded.Decode(stanza.Args[1]);
-            var ikm = (byte[])[.. enc, .. System.Security.Cryptography.SHA256.HashData(hashed)[..4]];
+            var ikm = (byte[])[.. enc, .. System.Security.Cryptography.SHA256.HashData(recipient)];
             var expected = System.Security.Cryptography.HKDF.Extract(System.Security.Cryptography.HashAlgorithmName.SHA256,
                 ikm, System.Text.Encoding.ASCII.GetBytes(label))[..4];
 
             Assert.Equal(expected, Base64Unpadded.Decode(stanza.Args[0]));
         }
+    }
+
+    // The example stanzas of the spec text in C2SP/C2SP#402, which go-age's TestTagVectors checks
+    // too: from a recipient and the enc of a stanza to it, the tag.
+    [Theory]
+    [InlineData("p256tagv2")]
+    [InlineData("mlkem768p256tagv2")]
+    public void TheTag_MatchesTheSpecsExampleStanzas(string stanzaType)
+    {
+        var vector = Vector("c2sp-tagv2-vectors.json").GetProperty("vectors").EnumerateArray()
+            .Single(v => v.GetProperty("stanzaType").GetString() == stanzaType);
+        var recipient = Bech32.Decode(vector.GetProperty("recipient").GetString()!).Data;
+        var enc = Base64Unpadded.Decode(vector.GetProperty("enc").GetString()!);
+
+        var tag = TaggedStanza.Tag(enc, recipient, System.Text.Encoding.ASCII.GetBytes($"age-encryption.org/{stanzaType}"));
+
+        Assert.Equal(vector.GetProperty("tag").GetString(), Base64Unpadded.Encode(tag));
     }
 
     [Fact]
@@ -340,9 +361,9 @@ public class TaggedRecipientTests
         var enc = Base64Unpadded.Decode(stanza.Args[1]);
         var dh = EcdhX(privateKey, enc);
         var sharedSecret = DhKemSharedSecret(dh, enc, point);
-        var info = "age-encryption.org/p256tag"u8.ToArray();
+        var info = "age-encryption.org/p256tagv2"u8.ToArray();
 
-        Assert.Equal("p256tag", stanza.Type);
+        Assert.Equal("p256tagv2", stanza.Type);
         Assert.Equal(ExpectedTag(enc, Compress(point), info), Base64Unpadded.Decode(stanza.Args[0]));
         Assert.Equal(fileKey, Open(kemId: 0x0010, sharedSecret, info, stanza.Body.ToArray()));
     }
@@ -376,10 +397,10 @@ public class TaggedRecipientTests
             sha3.BlockUpdate(part, 0, part.Length);
         var sharedSecret = new byte[32];
         sha3.DoFinal(sharedSecret, 0);
-        var info = "age-encryption.org/mlkem768p256tag"u8.ToArray();
+        var info = "age-encryption.org/mlkem768p256tagv2"u8.ToArray();
 
-        Assert.Equal("mlkem768p256tag", stanza.Type);
-        Assert.Equal(ExpectedTag(enc, point, info), Base64Unpadded.Decode(stanza.Args[0]));
+        Assert.Equal("mlkem768p256tagv2", stanza.Type);
+        Assert.Equal(ExpectedTag(enc, [.. encapsulationKey, .. point], info), Base64Unpadded.Decode(stanza.Args[0]));
         Assert.Equal(fileKey, Open(kemId: 0x0050, sharedSecret, info, stanza.Body.ToArray()));
     }
 
@@ -429,9 +450,9 @@ public class TaggedRecipientTests
         System.Security.Cryptography.HKDF.Expand(System.Security.Cryptography.HashAlgorithmName.SHA256, prk, length,
             [(byte)(length >> 8), (byte)length, .. "HPKE-v1"u8, .. suite, .. System.Text.Encoding.ASCII.GetBytes(label), .. info]);
 
-    private static byte[] ExpectedTag(byte[] enc, byte[] taggedKey, byte[] info) =>
+    private static byte[] ExpectedTag(byte[] enc, byte[] recipient, byte[] info) =>
         System.Security.Cryptography.HKDF.Extract(System.Security.Cryptography.HashAlgorithmName.SHA256,
-            [.. enc, .. System.Security.Cryptography.SHA256.HashData(taggedKey)[..4]], info)[..4];
+            [.. enc, .. System.Security.Cryptography.SHA256.HashData(recipient)], info)[..4];
 
     // --- Reading files that carry tagged stanzas ---------------------------------------------
 
