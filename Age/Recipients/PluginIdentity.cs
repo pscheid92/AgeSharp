@@ -97,10 +97,27 @@ public sealed class PluginIdentity : IIdentityWithRecipient
         conn.WriteStanza("done", [], []);
     }
 
+    // The file key is cleared if the session fails after the plugin sent it: whoever would have
+    // owned it never gets it.
     private byte[]? ReadUnwrapResponse(PluginConnection conn)
     {
         byte[]? result = null;
 
+        try
+        {
+            return ReadUnwrapResponse(conn, ref result);
+        }
+        catch
+        {
+            if (result is not null)
+                CryptographicOperations.ZeroMemory(result);
+
+            throw;
+        }
+    }
+
+    private byte[]? ReadUnwrapResponse(PluginConnection conn, ref byte[]? result)
+    {
         while (true)
         {
             var (type, args, body) = PluginPrompts.Read(conn, _plugins, PluginName);
@@ -115,12 +132,18 @@ public sealed class PluginIdentity : IIdentityWithRecipient
                             $"file-key stanza has unexpected file index: {UntrustedText.Quote(string.Join(' ', args))}");
 
                     if (result is not null)
+                    {
+                        CryptographicOperations.ZeroMemory(body);
                         throw new AgePluginException("duplicate file-key stanza");
+                    }
 
                     // The plugin's mistake, so said here: left to the caller's buffer it would
                     // come out as a malformed file.
                     if (body.Length != FileKey.Size)
+                    {
+                        CryptographicOperations.ZeroMemory(body);
                         throw new AgePluginException($"the plugin sent a file key of {body.Length} bytes; a file key is {FileKey.Size} bytes");
+                    }
 
                     result = body;
                     conn.WriteStanza("ok", [], []);

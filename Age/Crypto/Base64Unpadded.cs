@@ -55,6 +55,8 @@ internal static class Base64Unpadded
         return decoded;
     }
 
+    // What is decoded may be a secret (a plugin's file key), so it goes into one array of the
+    // exact size, which the caller owns, and the working copies of its text are cleared.
     private static byte[] DecodeWithPadding(ReadOnlySpan<char> chars)
     {
         var paddedLen = (chars.Length + 3) / 4 * 4;
@@ -63,14 +65,22 @@ internal static class Base64Unpadded
             ? stackalloc char[paddedLen]
             : new char[paddedLen];
 
-        padded[chars.Length..].Fill('=');
-        chars.CopyTo(padded);
+        try
+        {
+            padded[chars.Length..].Fill('=');
+            chars.CopyTo(padded);
 
-        var result = new byte[paddedLen / 4 * 3];
+            // Unpadded, every 4 characters are 3 bytes, and 2 or 3 left over are 1 or 2.
+            var result = new byte[chars.Length / 4 * 3 + chars.Length % 4 * 3 / 4];
 
-        return Convert.TryFromBase64Chars(padded, result, out var bytesWritten)
-            ? result[..bytesWritten]
-            : throw new FormatException("invalid base64 input");
+            return Convert.TryFromBase64Chars(padded, result, out var bytesWritten) && bytesWritten == result.Length
+                ? result
+                : throw new FormatException("invalid base64 input");
+        }
+        finally
+        {
+            padded.Clear();
+        }
     }
 
     private static void VerifyCanonical(ReadOnlySpan<byte> decoded, ReadOnlySpan<char> originalChars)

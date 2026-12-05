@@ -29,12 +29,11 @@ internal static class XWing
 
     public static byte[] GeneratePublicKey(byte[] seed)
     {
-        var (mlKemPrivate, seedPq, x25519Private, _) = ExpandSeed(seed);
+        var (mlKemPrivate, seedPq, x25519Private, pkX) = ExpandSeed(seed);
 
         try
         {
             var pkM = mlKemPrivate.GetPublicKeyEncoded(); // 1184 bytes (see MlKemPublicKeySize)
-            var pkX = x25519Private.GeneratePublicKey().GetEncoded(); // 32 bytes (see X25519KeySize)
 
             var publicKey = new byte[PublicKeySize];
             pkM.CopyTo(publicKey, 0);
@@ -43,8 +42,9 @@ internal static class XWing
         }
         finally
         {
-            // seedPq is the ML-KEM-768 private seed (d,z).
+            // seedPq is the ML-KEM-768 private seed (d,z), and x25519Private the X25519 key.
             CryptographicOperations.ZeroMemory(seedPq);
+            CryptographicOperations.ZeroMemory(x25519Private);
         }
     }
 
@@ -131,10 +131,13 @@ internal static class XWing
             CryptographicOperations.ZeroMemory(ssM);
             CryptographicOperations.ZeroMemory(ssX);
             CryptographicOperations.ZeroMemory(seedPq);
+            CryptographicOperations.ZeroMemory(x25519Private);
         }
     }
 
-    private static (MLKemPrivateKeyParameters mlKemPrivate, byte[] seedPQ, X25519PrivateKeyParameters x25519Private, byte[] pkX) ExpandSeed(byte[] seed)
+    // The X25519 private key is handed back as the 32 bytes of seedT, for the caller to clear:
+    // X25519PrivateKeyParameters would keep a copy of it that nothing clears.
+    private static (MLKemPrivateKeyParameters mlKemPrivate, byte[] seedPQ, byte[] x25519Private, byte[] pkX) ExpandSeed(byte[] seed)
     {
         var shake = new ShakeDigest(256);
         shake.BlockUpdate(seed, 0, X25519KeySize);
@@ -145,19 +148,8 @@ internal static class XWing
         var seedT = new byte[X25519KeySize];
         shake.Output(seedT, 0, X25519KeySize);
 
-        try
-        {
-            var mlKemPrivate = MLKemPrivateKeyParameters.FromSeed(MLKemParameters.ml_kem_768, seedPq);
-            var x25519Private = new X25519PrivateKeyParameters(seedT);
-            var pkX = x25519Private.GeneratePublicKey().GetEncoded();
-
-            // seedPq is handed back so callers can clear it once they are done with the derived
-            // private key; seedT has already been copied into x25519Private and is cleared here.
-            return (mlKemPrivate, seedPq, x25519Private, pkX);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(seedT);
-        }
+        // seedPq and seedT are handed back so callers can clear them once they are done.
+        var mlKemPrivate = MLKemPrivateKeyParameters.FromSeed(MLKemParameters.ml_kem_768, seedPq);
+        return (mlKemPrivate, seedPq, seedT, CryptoHelper.X25519PublicKey(seedT));
     }
 }
