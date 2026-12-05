@@ -42,11 +42,23 @@ internal static class UntrustedText
     public static string Escape(ReadOnlySpan<char> text, int limit = Limit)
     {
         var escaped = new StringBuilder();
-        Append(escaped, text, limit, quoting: false);
+        Append(escaped, text, limit, quoting: false, keepLines: false);
         return escaped.ToString();
     }
 
-    private static void Append(StringBuilder to, ReadOnlySpan<char> text, int limit, bool quoting)
+    /// <summary>
+    /// As <see cref="Escape"/>, but line breaks (LF) and tabs are kept as they are, for a
+    /// plugin's error, which may take several lines: go-age keeps those two and replaces every
+    /// other control character (term.Sanitize, since v1.4.0).
+    /// </summary>
+    public static string EscapeKeepingLines(ReadOnlySpan<char> text, int limit = Limit)
+    {
+        var escaped = new StringBuilder();
+        Append(escaped, text, limit, quoting: false, keepLines: true);
+        return escaped.ToString();
+    }
+
+    private static void Append(StringBuilder to, ReadOnlySpan<char> text, int limit, bool quoting, bool keepLines = false)
     {
         foreach (var c in text[..Math.Min(text.Length, limit)])
         {
@@ -54,6 +66,9 @@ internal static class UntrustedText
             {
                 case '"' or '\\' when quoting:
                     to.Append('\\').Append(c);
+                    break;
+                case '\n' or '\t' when keepLines:
+                    to.Append(c);
                     break;
                 case '\n':
                     to.Append("\\n");

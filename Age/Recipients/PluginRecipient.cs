@@ -132,7 +132,7 @@ public sealed class PluginRecipient : IRecipientWithLabels
                 case "error":
                     // Acknowledged first, as the spec requires and go-age does, then fatal.
                     conn.WriteStanza("ok", [], []);
-                    throw conn.Failure($"plugin error: {UntrustedText.Escape(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
+                    throw conn.Failure($"plugin error: {UntrustedText.EscapeKeepingLines(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
 
                 case "done":
                     return result.Count > 0

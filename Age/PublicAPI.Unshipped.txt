@@ -13,3 +13,5 @@ AgeSharp.AgePlugin.RequestSecret(string! prompt) -> char[]!
 AgeSharp.AgePlugin.RequestValue(string! prompt) -> string!
 AgeSharp.AgePlugin.Run(string![]! args) -> int
 AgeSharp.PluginIdentity.Recipient.get -> AgeSharp.PluginRecipient!
+AgeSharp.Passphrase.WrapWithLabels(System.ReadOnlySpan<byte> fileKey) -> AgeSharp.LabelledStanzas
+static AgeSharp.Recipients.ParsePostQuantum(string! text) -> AgeSharp.Recipients!

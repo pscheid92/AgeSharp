@@ -91,7 +91,38 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <param name="text">The file's contents.</param>
     /// <param name="plugins">Lets plugin recipients talk to the user; without it they cannot prompt.</param>
     /// <exception cref="FormatException">A line is not a recipient, naming the line, or the file has none.</exception>
-    public static Recipients Parse(string text, IPluginCallbacks? plugins = null)
+    public static Recipients Parse(string text, IPluginCallbacks? plugins = null) =>
+        ParseFile(text, line => ParseKnown(line, plugins));
+
+    /// <summary>
+    /// Parses a recipients file whose recipients must all be post-quantum: <c>age1pq1…</c>
+    /// (<see cref="MlKem768X25519Recipient"/>) and <c>age1tagpq1…</c>
+    /// (<see cref="MlKem768P256TagRecipient"/>). The file's syntax is <see cref="Parse"/>'s.
+    /// </summary>
+    /// <remarks>
+    /// As go-age's <c>ParsePostQuantumRecipients</c> (since v1.4.0), for a file that a quantum
+    /// computer must not be able to open: a classical recipient in it is refused when the file is
+    /// read, not when encrypting. Plugin recipients are refused too, as their parser says nothing
+    /// of what they will wrap with; build a set of those with the constructor, where their labels
+    /// are checked when encrypting.
+    /// </remarks>
+    /// <param name="text">The file's contents.</param>
+    /// <exception cref="FormatException">
+    /// A line is not a recipient, or not a post-quantum one, naming the line; or the file has none.
+    /// </exception>
+    public static Recipients ParsePostQuantum(string text) =>
+        ParseFile(text, ParsePostQuantumOne);
+
+    // A line of a post-quantum recipients file: null when it is no recipient at all.
+    private static IRecipient? ParsePostQuantumOne(string line) =>
+        ParseKnown(line, plugins: null) switch
+        {
+            null => null,
+            var recipient and (MlKem768X25519Recipient or MlKem768P256TagRecipient) => recipient,
+            _ => throw new FormatException("recipient is not post-quantum"),
+        };
+
+    private static Recipients ParseFile(string text, Func<string, IRecipient?> parseLine)
     {
         ArgumentNullException.ThrowIfNull(text);
 
@@ -110,7 +141,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
 
             try
             {
-                recipient = ParseKnown(line, plugins);
+                recipient = parseLine(line);
             }
             catch (FormatException ex)
             {
