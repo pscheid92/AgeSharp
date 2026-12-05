@@ -9,7 +9,8 @@ namespace AgeSharp;
 
 /// <summary>
 /// An identity backed by an ssh-ed25519 private key, converted to X25519 for the
-/// age <c>ssh-ed25519</c> recipient type. Disposing zeroes the converted key.
+/// age <c>ssh-ed25519</c> recipient type. Disposing zeroes the converted key; the Ed25519
+/// seed inside the key object BouncyCastle parsed is out of reach (README, "Secrets in memory").
 /// </summary>
 public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
 {
@@ -74,8 +75,7 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
             CryptographicOperations.ZeroMemory(seed);
         }
 
-        var x25519PrivateParam = new X25519PrivateKeyParameters(x25519Private);
-        var x25519Pub = x25519PrivateParam.GeneratePublicKey().GetEncoded();
+        var x25519Pub = CryptoHelper.X25519PublicKey(x25519Private);
 
         return new SshEd25519Identity(x25519Private, x25519Pub, publicWireBytes);
     }
@@ -130,12 +130,11 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
             return false;
 
         var ephPub = new X25519PublicKeyParameters(ephPubBytes);
-        var privateKey = new X25519PrivateKeyParameters(_x25519PrivateKey);
 
         // rawSS = X25519.ScalarMult(_x25519PrivateKey, ephPub). The ephemeral share comes from
         // the stanza, so it is attacker-controlled.
         var rawSS = new byte[CryptoHelper.X25519SharedSecretSize];
-        CryptoHelper.X25519Agree(privateKey, ephPub, rawSS);
+        CryptoHelper.X25519Agree(_x25519PrivateKey, ephPub, rawSS);
 
         // tweak = HKDF(ikm=[], salt=sshWireBytes, info=label, 32)
         var tweak = CryptoHelper.HkdfDerive([], _sshWireBytes, AgeProtocol.SshEd25519HkdfLabel, KeySize);

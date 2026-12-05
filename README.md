@@ -332,7 +332,8 @@ using var keys = Identities.Parse(File.ReadAllText("keys.txt")); // an identity 
 key that has no passphrase; `SshIdentity.Parse` reads one that has.
 
 An `Identities` set parsed from a file owns its keys: disposing it clears them.
-Identities you build a set from stay yours to dispose.
+Identities you build a set from stay yours to dispose. What "clears" covers is in
+[Secrets in memory](#secrets-in-memory).
 
 ### Passphrase-protected identity files
 
@@ -470,6 +471,27 @@ When decrypting, AgeSharp's own identities (X25519, ML-KEM-768-X25519, scrypt) a
 tried before any other, whatever order they are passed in, as in the Go
 implementation. A custom, SSH or plugin identity, which may ask the user for a
 passphrase or a touch, is asked only if none of those opens the file.
+
+### Secrets in memory
+
+AgeSharp clears the arrays it owns that hold a secret: keys, file keys, passphrases, shared
+secrets and plaintext buffers, once used or when their owner is disposed. That is less than
+every copy, and it can't be made more in .NET:
+
+- **Copies inside the libraries AgeSharp uses.** BouncyCastle and SSH.NET keep keys in objects
+  of their own, which can't be cleared from outside: the Ed25519 seed of a parsed SSH key, the
+  numbers of an RSA key (immutable `BigInteger`s, so `SshRsaIdentity.Dispose` has nothing to
+  clear), and the key schedule of the ChaCha20-Poly1305 used where the platform has none (in the
+  browser).
+- **Strings.** A `string` can't be cleared, so secrets are taken as spans and `char[]` where
+  the API allows. A plugin's identity (`AGE-PLUGIN-…`) is a string by the protocol, and what a
+  plugin sends over its pipe, a file key among it, passes through the process's
+  `StreamReader` and is read line by line as strings.
+- **The runtime.** The garbage collector may move an array before it is cleared and leave the
+  old copy behind, and memory may be paged to disk.
+
+If an attacker who can read your process's memory is in your threat model, clearing does not
+protect you. Keep keys in a plugin or a hardware token, which the private key never leaves.
 
 ### Errors
 
