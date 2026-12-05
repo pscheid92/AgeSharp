@@ -7,11 +7,13 @@ namespace AgeSharp;
 
 internal sealed class PluginConnection : IDisposable
 {
-    // To a plugin process, stanzas go to stdin's stream as bytes the channel clears; never
+    // To a plugin process, stanzas go to the stdin pipe as bytes the channel clears; never
     // through Process.StandardInput, a StreamWriter whose buffers keep the last text written, a
-    // file key or a secret, until something overwrites it.
+    // file key or a secret, until something overwrites it. Nor through a buffer of the stream
+    // under it: see Unbuffered.
     private readonly StanzaChannel _channel;
     private readonly Process? _process;
+    private readonly Stream? _stdin;
 
     /// <summary>
     /// Production constructor: finds age-plugin-{name} on PATH, starts with --age-plugin={stateMachine}.
@@ -56,7 +58,8 @@ internal sealed class PluginConnection : IDisposable
             throw new AgePluginException($"failed to start plugin: {binaryName}: {ex.Message}", ex);
         }
 
-        _channel = new StanzaChannel(_process.StandardOutput, _process.StandardInput.BaseStream, peer: "plugin");
+        _stdin = Unbuffered(_process.StandardInput.BaseStream);
+        _channel = new StanzaChannel(_process.StandardOutput, _stdin, peer: "plugin");
 
         // Drained beside this thread: an undrained stderr pipe deadlocks once the plugin writes
         // past the OS buffer (65536 bytes on macOS and Linux). The tail is kept for error
@@ -71,6 +74,17 @@ internal sealed class PluginConnection : IDisposable
         };
         _stderrDrain.Start();
     }
+
+    /// <summary>The stdin pipe, written through a stream that keeps no copy of what it writes.</summary>
+    /// <remarks>
+    /// On Unix, <see cref="Process"/> hands stdin out as an <c>AnonymousPipeClientStream</c>,
+    /// which has no buffer. On Windows it is a <see cref="FileStream"/> with a buffer of 4096
+    /// bytes of its own (Process.Windows.cs), which would keep the last stanzas written, the file
+    /// key of a wrap request among them, where nothing clears it. The same pipe handle is written
+    /// through a <see cref="FileStream"/> without a buffer instead.
+    /// </remarks>
+    internal static Stream Unbuffered(Stream stdin) =>
+        stdin is FileStream file ? new FileStream(file.SafeFileHandle, FileAccess.Write, bufferSize: 0) : stdin;
 
     private const int StderrFlushMilliseconds = 500;
 
@@ -170,6 +184,10 @@ internal sealed class PluginConnection : IDisposable
 
         try
         {
+            // Closing the pipe tells the plugin to exit. The stream the channel wrote through
+            // shares the handle on Windows, and closes it; the writer around the other stream
+            // has nothing buffered, so closing it too is only tidiness.
+            _stdin!.Dispose();
             _process.StandardInput.Close();
         }
         catch
