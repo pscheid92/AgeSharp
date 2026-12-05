@@ -153,7 +153,7 @@ public sealed class PluginIdentity : IIdentityWithRecipient
         conn.WriteStanza("ok", [], []);
 
         var kind = args.Length > 0 ? $"{UntrustedText.Escape(args[0])} " : "";
-        throw conn.Failure($"plugin {kind}error: {UntrustedText.Escape(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
+        throw conn.Failure($"plugin {kind}error: {UntrustedText.EscapeKeepingLines(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
     }
 
     // "AGE-PLUGIN-YUBIKEY-1…" names the plugin "yubikey".

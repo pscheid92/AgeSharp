@@ -23,7 +23,7 @@ namespace AgeSharp;
 /// before its passphrase is even checked.
 /// </para>
 /// </remarks>
-public sealed class Passphrase : IRecipient, IIdentity
+public sealed class Passphrase : IRecipientWithLabels, IIdentity
 {
     private const string StanzaType = "scrypt";
     private const string ScryptSaltLabel = "age-encryption.org/v1/scrypt";
@@ -145,6 +145,24 @@ public sealed class Passphrase : IRecipient, IIdentity
         {
             CryptographicOperations.ZeroMemory(wrapKey);
         }
+    }
+
+    /// <summary>
+    /// Wraps the file key as <see cref="Wrap"/> does, with a random label and the
+    /// <c>postquantum</c> label, as go-age's scrypt recipient declares them (since v1.4.0).
+    /// </summary>
+    /// <remarks>
+    /// A passphrase is not weakened by a quantum computer, and the <c>postquantum</c> label lets
+    /// code that reads labels, such as a plugin's host, tell that the file is post-quantum. The
+    /// random label, new for each file, matches no other recipient's, so a passphrase is still
+    /// never mixed with another recipient (nor with another passphrase).
+    /// </remarks>
+    /// <exception cref="ArgumentException">The passphrase is empty.</exception>
+    /// <exception cref="ObjectDisposedException">The passphrase has been disposed.</exception>
+    public LabelledStanzas WrapWithLabels(ReadOnlySpan<byte> fileKey)
+    {
+        var stanzas = Wrap(fileKey);
+        return new LabelledStanzas(stanzas, Array.AsReadOnly([Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), "postquantum"]));
     }
 
     /// <summary>

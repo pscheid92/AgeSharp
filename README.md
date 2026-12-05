@@ -22,8 +22,8 @@ and needs to raise its pin to 2.7.0.
 
 ## Features
 
-- All standard recipient types: X25519, scrypt/passphrase, SSH-Ed25519, SSH-RSA
-- **Post-quantum** ML-KEM-768-X25519 hybrid encryption
+- **Post-quantum** ML-KEM-768-X25519 hybrid keys (`age1pq1…`), the default in go-age from v1.4.0
+- All the other standard recipient types: X25519, scrypt/passphrase, SSH-Ed25519, SSH-RSA
 - **Hardware keys**: tagged P-256 and P-256 + ML-KEM-768 recipients (`age1tag1…`, `age1tagpq1…`), encryption only
 - **Plugin protocol** — interoperates with `age-plugin-*` binaries, and writes them (`AgePlugin`)
 - Encrypt to multiple recipients
@@ -70,8 +70,8 @@ dotnet add package AgeSharp
 ```csharp
 using AgeSharp;
 
-using var identity = X25519Identity.Generate();
-var recipient = identity.Recipient;
+using var identity = MlKem768X25519Identity.Generate();   // AGE-SECRET-KEY-PQ-1…
+var recipient = identity.Recipient;                          // age1pq1…
 
 using var input = new MemoryStream("Hello, age!"u8.ToArray());
 using var encrypted = new MemoryStream();
@@ -121,8 +121,8 @@ cannot seek, such as a pipe or a network stream.
 ### Multiple recipients
 
 ```csharp
-using var alice = X25519Identity.Generate();
-using var bob = X25519Identity.Generate();
+using var alice = MlKem768X25519Identity.Generate();
+using var bob = MlKem768X25519Identity.Generate();
 
 new Recipients(alice.Recipient, bob.Recipient).Encrypt(input, encrypted);
 
@@ -187,14 +187,20 @@ var identity = SshIdentity.Parse(
 Keys encrypted as PKCS#8 (`BEGIN ENCRYPTED PRIVATE KEY`) are not read, as in `age`;
 convert them with `ssh-keygen -p`.
 
-### Post-quantum (ML-KEM-768-X25519)
+### Post-quantum and X25519 keys
+
+The examples above use post-quantum keys (ML-KEM-768 hybridised with X25519), as go-age's
+`age-keygen` generates by default from v1.4.0 on: a file encrypted to one stays secret
+against a future quantum computer. X25519 keys (`age1…`, `AGE-SECRET-KEY-1…`) are smaller,
+and are still read and written:
 
 ```csharp
-using var identity = MlKem768X25519Identity.Generate();
-var recipient = identity.Recipient;
-
-new Recipients(recipient).Encrypt(input, encrypted);
+using var identity = X25519Identity.Generate();   // AGE-SECRET-KEY-1…
+new Recipients(identity.Recipient).Encrypt(input, encrypted);
 ```
+
+A file is encrypted either to post-quantum recipients only or to classical ones only: mixing
+them would leave the file as weak as its classical recipients, so it is refused.
 
 ### Hardware keys (tagged recipients)
 
