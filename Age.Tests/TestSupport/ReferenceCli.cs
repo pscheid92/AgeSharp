@@ -64,6 +64,24 @@ internal sealed class ReferenceCli(string name, IReadOnlyDictionary<string, stri
         }
     }
 
+    /// <summary>
+    /// Runs the tool expecting it to refuse what it is given: its error, or a failed test if
+    /// it succeeds. Paths among the arguments must be absolute.
+    /// </summary>
+    public string Refuses(params string[] args)
+    {
+        try
+        {
+            Run(args);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
+
+        throw new Xunit.Sdk.XunitException($"{Name} {string.Join(' ', args)} succeeded, and was expected to refuse");
+    }
+
     private void Run(IEnumerable<string> args)
     {
         // Only stderr is redirected: every call passes -o, so the tool writes its result to a
