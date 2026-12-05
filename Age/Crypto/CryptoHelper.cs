@@ -12,7 +12,7 @@ internal static class CryptoHelper
     private const int ChaChaTagSize = 16;
     private const int Sha256Size = 32;
 
-    /// <summary>Size of an X25519 shared secret, and so of the buffer <see cref="X25519Agree" /> fills.</summary>
+    /// <summary>Size of an X25519 shared secret, and so of the buffer X25519Agree fills.</summary>
     public const int X25519SharedSecretSize = 32;
 
     /// <summary>
@@ -27,6 +27,38 @@ internal static class CryptoHelper
     ///     exploitable hole: no zero shared secret was ever used, because the agreement itself
     ///     fails first.
     /// </remarks>
+    /// <summary>
+    /// The same, for a private key held as the 32 bytes its owner clears. BouncyCastle's
+    /// <see cref="X25519PrivateKeyParameters"/> would copy it into an array of its own, on every
+    /// unwrap, which nothing clears; this hands the owner's array to the scalar multiplication
+    /// itself.
+    /// </summary>
+    public static void X25519Agree(byte[] privateKey, X25519PublicKeyParameters publicKey, Span<byte> sharedSecret)
+    {
+        var buffer = new byte[X25519SharedSecretSize];
+
+        try
+        {
+            // False when the result is all zero, which the agreement above reports by throwing.
+            if (!Org.BouncyCastle.Math.EC.Rfc7748.X25519.CalculateAgreement(privateKey, 0, publicKey.GetEncoded(), 0, buffer, 0))
+                throw new AgeFormatException("X25519 shared secret is all-zero (low-order or identity point)");
+
+            buffer.CopyTo(sharedSecret);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+        }
+    }
+
+    /// <summary>The public key of an X25519 private key held as 32 bytes, without copying it.</summary>
+    public static byte[] X25519PublicKey(byte[] privateKey)
+    {
+        var publicKey = new byte[X25519SharedSecretSize];
+        Org.BouncyCastle.Math.EC.Rfc7748.X25519.GeneratePublicKey(privateKey, 0, publicKey, 0);
+        return publicKey;
+    }
+
     public static void X25519Agree(X25519PrivateKeyParameters privateKey, X25519PublicKeyParameters publicKey,
         Span<byte> sharedSecret)
     {

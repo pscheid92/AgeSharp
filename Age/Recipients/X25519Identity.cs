@@ -19,11 +19,13 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
     private const int WrappedKeySize = 32; // 16-byte file key + 16-byte Poly1305 tag
 
     private readonly byte[] _rawPrivateKey;
+    private readonly byte[] _publicKey;
     private bool _disposed;
 
     private X25519Identity(byte[] rawPrivateKey)
     {
         _rawPrivateKey = rawPrivateKey;
+        _publicKey = CryptoHelper.X25519PublicKey(rawPrivateKey);
     }
 
     /// <summary>The matching public recipient (<c>age1…</c>), derived from the secret key.</summary>
@@ -39,22 +41,16 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
         }
     }
 
-    private X25519PublicKeyParameters PublicKeyParams
-    {
-        get
-        {
-            var privateParams = new X25519PrivateKeyParameters(_rawPrivateKey);
-            return privateParams.GeneratePublicKey();
-        }
-    }
+    // Derived once: deriving it from X25519PrivateKeyParameters copied the private key each time.
+    private X25519PublicKeyParameters PublicKeyParams => new(_publicKey);
 
     /// <summary>Generates a new identity from a cryptographically secure random key.</summary>
     public static X25519Identity Generate()
     {
-        // Encoded straight into the array this identity owns and clears: GetEncoded would hand
-        // back one more copy of the key, which nothing clears.
+        // Generated straight into the array this identity owns and clears, as
+        // X25519PrivateKeyParameters generates it: that object would keep a copy nothing clears.
         var raw = new byte[KeySize];
-        new X25519PrivateKeyParameters(new SecureRandom()).Encode(raw, 0);
+        Org.BouncyCastle.Math.EC.Rfc7748.X25519.GeneratePrivateKey(new SecureRandom(), raw);
         return new X25519Identity(raw);
     }
 
@@ -151,7 +147,6 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
             throw new AgeFormatException($"X25519 stanza body must be {WrappedKeySize} bytes, got {stanza.Body.Length}");
 
         var ephPub = new X25519PublicKeyParameters(ephPubBytes);
-        var privateKeyParams = new X25519PrivateKeyParameters(_rawPrivateKey);
 
         // The try opens before the agreement, not after the derivation, so the shared secret is
         // covered from allocation rather than from first use.
@@ -160,7 +155,7 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
 
         try
         {
-            CryptoHelper.X25519Agree(privateKeyParams, ephPub, sharedSecret);
+            CryptoHelper.X25519Agree(_rawPrivateKey, ephPub, sharedSecret);
 
             // HKDF: salt = ephPub || recipientPub, info = label
             var recipientPubBytes = PublicKeyParams.GetEncoded();
