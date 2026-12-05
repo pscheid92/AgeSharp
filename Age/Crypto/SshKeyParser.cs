@@ -102,7 +102,7 @@ internal static class SshKeyParser
         catch (FormatException) when (RsaNumbersInPem(pemText) is { } numbers)
         {
             // As for a public key: BouncyCastle refuses an even exponent in PKCS#1 in words of its own.
-            CheckRsaPublicNumbers(numbers.N, numbers.E, limitExponentSize: false);
+            CheckRsaPublicNumbers(numbers.N, numbers.E, openSshFormat: false);
             throw;
         }
 
@@ -135,13 +135,20 @@ internal static class SshKeyParser
     /// <remarks>
     /// BouncyCastle reads it, or else SSH.NET, which also reads what OpenSSH and go-age accept
     /// but BouncyCastle refuses: padding longer than a block, a comment ending in a byte that
-    /// looks like padding, numbers with a redundant leading zero. SSH.NET is no laxer than
-    /// OpenSSH about the rest (the check values, the padding bytes, the key count), and what it
-    /// reads gets the same checks, whose failure is reported as such. When SSH.NET cannot read
-    /// the blob either, BouncyCastle's error is the one reported.
+    /// looks like padding, numbers with a redundant leading zero. When SSH.NET cannot read the
+    /// blob either, BouncyCastle's error is the one reported.
+    /// <para>
+    /// Both read some blobs that OpenSSH and go-age refuse, so those are refused here first: a
+    /// blob that is not <c>openssh-key-v1</c> at all (BouncyCastle reads PKCS#1 DER under this
+    /// label), and an Ed25519 private key field of other than 64 bytes. The check values, the
+    /// padding bytes and the key count are left to the two readers, which check them as OpenSSH
+    /// does; what either reads gets the same checks after, whose failure is reported as such.
+    /// </para>
     /// </remarks>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) ParseOpenSshBlob(byte[] blob)
     {
+        CheckWhatGoAgeRefuses(blob);
+
         AsymmetricKeyParameter privateKey;
 
         try
@@ -186,15 +193,20 @@ internal static class SshKeyParser
     private const int MaxRsaPrimeBits = 8192;
     private const int MaxRsaExponentBits = 24;
 
-    // The 24-bit exponent limit is the ssh package's, for public keys and OpenSSH key files; Go
-    // reads PKCS#1 and PKCS#8 keys through its x509 package, which has no such limit, and
-    // go-age decrypts with them. An exponent that is odd and at least 3 applies everywhere.
-    private static void CheckRsaPublicNumbers(BigInteger n, BigInteger e, bool limitExponentSize = true)
+    // Go reads PKCS#1 and PKCS#8 keys through its x509 package, not the ssh package, and so
+    // without the 24-bit limit. crypto/rsa has a limit of its own there: an exponent of at
+    // most 2^31 - 1 (checkPublicKey), so that it fits an int of 32 bits.
+    private const int MaxPkcsRsaExponentBits = 31;
+
+    // The 24-bit exponent limit is the ssh package's, for public keys and OpenSSH key files, and
+    // the 31-bit one crypto/rsa's, for the rest. An exponent that is odd and at least 3 applies
+    // everywhere.
+    private static void CheckRsaPublicNumbers(BigInteger n, BigInteger e, bool openSshFormat = true)
     {
         if (n.BitLength > MaxRsaModulusBits)
             throw new FormatException("invalid ssh-rsa key: modulus too large");
 
-        if (limitExponentSize && e.BitLength > MaxRsaExponentBits)
+        if (e.BitLength > (openSshFormat ? MaxRsaExponentBits : MaxPkcsRsaExponentBits))
             throw new FormatException("invalid ssh-rsa key: public exponent too large");
 
         if (e.CompareTo(BigInteger.Three) < 0 || !e.TestBit(0))
@@ -205,10 +217,16 @@ internal static class SshKeyParser
     /// An RSA key from its numbers, held to the same checks as one read from a file — an
     /// OpenSSH key file or not, as <c>openSshFormat</c> says (see <see cref="Describe"/>).
     /// </summary>
+    /// <remarks>
+    /// <c>crt</c> is the CRT values the file states (d mod p−1, d mod q−1, q⁻¹ mod p), for a
+    /// PKCS#1 or PKCS#8 key: there they must be right. An OpenSSH key file states one of them,
+    /// which is ignored.
+    /// </remarks>
     /// <exception cref="FormatException">The numbers do not make an RSA key.</exception>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) FromRsaNumbers(
-        BigInteger n, BigInteger e, BigInteger d, BigInteger p, BigInteger q, bool openSshFormat) =>
-        DescribeRsa(FromBouncyCastle(() => Sound(n, e, d, p, q, openSshFormat), "invalid ssh-rsa private key"));
+        BigInteger n, BigInteger e, BigInteger d, BigInteger p, BigInteger q, bool openSshFormat,
+        (BigInteger DP, BigInteger DQ, BigInteger QInv)? crt = null) =>
+        DescribeRsa(FromBouncyCastle(() => Sound(n, e, d, p, q, openSshFormat, crt), "invalid ssh-rsa private key"));
 
     /// <summary>The key type and public key of a parsed private key.</summary>
     /// <param name="privateKey">The private key, as BouncyCastle parsed it.</param>
@@ -224,7 +242,10 @@ internal static class SshKeyParser
                 var publicKey = ed25519Private.GeneratePublicKey();
                 return ("ssh-ed25519", FromBouncyCastle(() => OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), "invalid SSH private key"), privateKey);
             case RsaPrivateCrtKeyParameters rsaPrivate:
-                return DescribeRsa(FromBouncyCastle(() => Sound(rsaPrivate.Modulus, rsaPrivate.PublicExponent, rsaPrivate.Exponent, rsaPrivate.P, rsaPrivate.Q, openSshFormat), "invalid ssh-rsa private key"));
+                // BouncyCastle hands on the CRT values of a PKCS#1 or PKCS#8 key as the file
+                // states them, and computes those of an OpenSSH key, which states only one.
+                (BigInteger, BigInteger, BigInteger)? crt = openSshFormat ? null : (rsaPrivate.DP, rsaPrivate.DQ, rsaPrivate.QInv);
+                return DescribeRsa(FromBouncyCastle(() => Sound(rsaPrivate.Modulus, rsaPrivate.PublicExponent, rsaPrivate.Exponent, rsaPrivate.P, rsaPrivate.Q, openSshFormat, crt), "invalid ssh-rsa private key"));
             default:
                 throw new FormatException($"unsupported private key type: {privateKey.GetType().Name}");
         }
@@ -247,14 +268,21 @@ internal static class SshKeyParser
     /// and nothing in the format ties them together, so a damaged or tampered file parses.
     /// BouncyCastle would decrypt with what it was given and fail, if at all, with an error of
     /// its own. As Go does (rsa.PrivateKey.Validate and Precompute) the key must satisfy
-    /// n = p·q and e·d ≡ 1 modulo p−1 and q−1; and as Go and OpenSSH do, the file's own CRT
-    /// values are ignored: they are redundant, and a wrong one would only be a way to fail.
+    /// n = p·q and e·d ≡ 1 modulo p−1 and q−1.
+    /// <para>
+    /// The CRT values of an OpenSSH key file are ignored, as Go and OpenSSH ignore them. Those of
+    /// a PKCS#1 or PKCS#8 key must be right, as Go has required since 1.24 (x509's
+    /// ParsePKCS1PrivateKey, through crypto/rsa's checkPrivateKey): positive, below their
+    /// modulus, e·dP ≡ 1 mod p−1, e·dQ ≡ 1 mod q−1 and qInv·q ≡ 1 mod p. Each has one value
+    /// that passes, the one computed here, so they are not taken from the file either way.
+    /// </para>
     /// </remarks>
-    private static RsaPrivateCrtKeyParameters Sound(BigInteger n, BigInteger e, BigInteger d, BigInteger p, BigInteger q, bool openSshFormat)
+    private static RsaPrivateCrtKeyParameters Sound(BigInteger n, BigInteger e, BigInteger d, BigInteger p, BigInteger q, bool openSshFormat,
+        (BigInteger DP, BigInteger DQ, BigInteger QInv)? crt = null)
     {
         var one = BigInteger.One;
 
-        CheckRsaPublicNumbers(n, e, limitExponentSize: openSshFormat);
+        CheckRsaPublicNumbers(n, e, openSshFormat);
 
         // Go bounds the primes too, so a hostile key cannot make the CRT values costly to compute.
         if (p.BitLength > MaxRsaPrimeBits || q.BitLength > MaxRsaPrimeBits)
@@ -270,7 +298,62 @@ internal static class SshKeyParser
         if (!ed.Mod(pMinusOne).Equals(one) || !ed.Mod(qMinusOne).Equals(one))
             throw new FormatException("invalid ssh-rsa private key: its parts do not belong together");
 
+        if (crt is var (dp, dq, qInv) && !(IsCrtExponent(dp, pMinusOne) && IsCrtExponent(dq, qMinusOne)
+                                            && qInv.SignValue > 0 && qInv.CompareTo(p) < 0 && qInv.Multiply(q).Mod(p).Equals(one)))
+            throw new FormatException("invalid ssh-rsa private key: its CRT values do not belong to it");
+
         return new RsaPrivateCrtKeyParameters(n, e, d, p, q, d.Mod(pMinusOne), d.Mod(qMinusOne), q.ModInverse(p));
+
+        bool IsCrtExponent(BigInteger value, BigInteger modulus) =>
+            value.SignValue > 0 && value.CompareTo(modulus) < 0 && e.Multiply(value).Mod(modulus).Equals(one);
+    }
+
+    private static ReadOnlySpan<byte> OpenSshMagic => "openssh-key-v1\0"u8;
+    private const int Ed25519PrivateKeyFieldSize = 64;
+
+    // What OpenSSH and go-age refuse in an unprotected blob but BouncyCastle or SSH.NET read
+    // (see ParseOpenSshBlob). Only as far as these two checks need: a blob too short for them
+    // is the readers' to refuse, in their words.
+    private static void CheckWhatGoAgeRefuses(ReadOnlySpan<byte> blob)
+    {
+        if (!blob.StartsWith(OpenSshMagic))
+            throw new FormatException("invalid OpenSSH private key: not in the openssh-key-v1 format");
+
+        var rest = blob[OpenSshMagic.Length..];
+
+        // cipher and KDF ("none"), KDF options (empty), the key count, the public key, and then
+        // the private section: two check values, the key type, and for ssh-ed25519 the public
+        // key and the private key field, its 32-byte seed and then the public key again.
+        if (!(TryReadField(ref rest, out _) && TryReadField(ref rest, out _) && TryReadField(ref rest, out _)
+              && rest.Length >= 4 && Skip(ref rest, 4) && TryReadField(ref rest, out _)
+              && TryReadField(ref rest, out var section) && section.Length >= 8 && Skip(ref section, 8)
+              && TryReadField(ref section, out var keyType) && keyType.SequenceEqual("ssh-ed25519"u8)
+              && TryReadField(ref section, out _) && TryReadField(ref section, out var privateKeyField)))
+            return;
+
+        // x/crypto ssh: "ssh: private key unexpected length"; ssh-keygen -y: "invalid format".
+        if (privateKeyField.Length != Ed25519PrivateKeyFieldSize)
+            throw new FormatException($"invalid OpenSSH private key: an ssh-ed25519 private key of {privateKeyField.Length} bytes, not {Ed25519PrivateKeyFieldSize}");
+
+        static bool Skip(ref ReadOnlySpan<byte> span, int count)
+        {
+            span = span[count..];
+            return true;
+        }
+    }
+
+    // An SSH string, which may be empty (the KDF options of an unprotected key are).
+    private static bool TryReadField(ref ReadOnlySpan<byte> rest, out ReadOnlySpan<byte> value)
+    {
+        value = default;
+
+        if (rest.Length < 4 || BinaryPrimitives.ReadUInt32BigEndian(rest) > (uint)rest.Length - 4)
+            return false;
+
+        var length = (int)BinaryPrimitives.ReadUInt32BigEndian(rest);
+        value = rest.Slice(4, length);
+        rest = rest[(4 + length)..];
+        return true;
     }
 
     private static string? KeyTypeOf(AsymmetricKeyParameter key) => key switch

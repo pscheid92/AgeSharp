@@ -410,8 +410,8 @@ public class SshEd25519RecipientIdentityTests
         var rsaGen = new RsaKeyPairGenerator();
         rsaGen.Init(new Org.BouncyCastle.Crypto.KeyGenerationParameters(new SecureRandom(), 2048));
         var kp = rsaGen.GenerateKeyPair();
-        var privBlob = Org.BouncyCastle.Crypto.Utilities.OpenSshPrivateKeyUtilities.EncodePrivateKey(kp.Private);
-        var pemText = BuildOpenSshPem(privBlob);
+        // A real openssh-key-v1 RSA key: BouncyCastle's EncodePrivateKey writes PKCS#1 for RSA.
+        var pemText = SshKeys.RsaOpenSshPem((Org.BouncyCastle.Crypto.Parameters.RsaPrivateCrtKeyParameters)kp.Private);
 
         Assert.Throws<FormatException>(() => SshEd25519Identity.Parse(pemText));
     }
@@ -479,8 +479,8 @@ public class SshRsaRecipientIdentityTests
         var wireBytes = OpenSshPublicKeyUtilities.EncodePublicKey(kp.Public);
         var authorizedKeys = $"ssh-rsa {Convert.ToBase64String(wireBytes)} test@example.com";
 
-        var privBlob = Org.BouncyCastle.Crypto.Utilities.OpenSshPrivateKeyUtilities.EncodePrivateKey(kp.Private);
-        var pemText = BuildOpenSshPem(privBlob);
+        // A real openssh-key-v1 RSA key: BouncyCastle's EncodePrivateKey writes PKCS#1 for RSA.
+        var pemText = SshKeys.RsaOpenSshPem((Org.BouncyCastle.Crypto.Parameters.RsaPrivateCrtKeyParameters)kp.Private);
 
         return (authorizedKeys, pemText);
     }
@@ -730,8 +730,8 @@ public class SshRoundTripTests
         var wireBytes = OpenSshPublicKeyUtilities.EncodePublicKey(kp.Public);
         var authorizedKeys = $"ssh-rsa {Convert.ToBase64String(wireBytes)} test";
 
-        var privBlob = Org.BouncyCastle.Crypto.Utilities.OpenSshPrivateKeyUtilities.EncodePrivateKey(kp.Private);
-        var pemText = BuildOpenSshPem(privBlob);
+        // A real openssh-key-v1 RSA key: BouncyCastle's EncodePrivateKey writes PKCS#1 for RSA.
+        var pemText = SshKeys.RsaOpenSshPem((Org.BouncyCastle.Crypto.Parameters.RsaPrivateCrtKeyParameters)kp.Private);
 
         var recipient = SshRsaRecipient.Parse(authorizedKeys);
         using var identity = SshRsaIdentity.Parse(pemText);
@@ -832,8 +832,8 @@ public class SshRoundTripTests
         var rsaGen = new RsaKeyPairGenerator();
         rsaGen.Init(new Org.BouncyCastle.Crypto.KeyGenerationParameters(new SecureRandom(), 2048));
         var kp = rsaGen.GenerateKeyPair();
-        var privBlob = Org.BouncyCastle.Crypto.Utilities.OpenSshPrivateKeyUtilities.EncodePrivateKey(kp.Private);
-        var pemText = BuildOpenSshPem(privBlob);
+        // A real openssh-key-v1 RSA key: BouncyCastle's EncodePrivateKey writes PKCS#1 for RSA.
+        var pemText = SshKeys.RsaOpenSshPem((Org.BouncyCastle.Crypto.Parameters.RsaPrivateCrtKeyParameters)kp.Private);
 
         var identity = SshIdentity.Parse(pemText);
         Assert.IsType<SshRsaIdentity>(identity);

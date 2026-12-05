@@ -173,7 +173,8 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
         using (file)
         {
             return file.Key is RsaKey rsa
-                ? SshKeyParser.FromRsaNumbers(Bc(rsa.Modulus), Bc(rsa.Exponent), Bc(rsa.D), Bc(rsa.P), Bc(rsa.Q), openSshFormat: false)
+                ? SshKeyParser.FromRsaNumbers(Bc(rsa.Modulus), Bc(rsa.Exponent), Bc(rsa.D), Bc(rsa.P), Bc(rsa.Q), openSshFormat: false,
+                    crt: (Bc(rsa.DP), Bc(rsa.DQ), Bc(rsa.InverseQ)))
                 : throw new CryptographicException("incorrect passphrase");
         }
     }
