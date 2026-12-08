@@ -172,9 +172,11 @@ never for encrypting to the key. Like every passphrase source in AgeSharp, the c
 returns a `char[]`, cleared once used, or null to cancel:
 
 ```csharp
-var identity = SshIdentity.Parse(
+using var identity = SshIdentity.Parse(
     File.ReadAllText("/path/to/id_ed25519"),
     passphrase: () => PromptForPassphrase());
+
+IRecipient mine = identity.Recipient;   // known without the passphrase
 ```
 
 An ssh-rsa key protected in the older PEM format (`BEGIN RSA PRIVATE KEY` with
@@ -194,8 +196,9 @@ convert them with `ssh-keygen -p`.
 
 ### Post-quantum and X25519 keys
 
-The examples above use post-quantum keys (ML-KEM-768 hybridised with X25519), as go-age's
-`age-keygen` generates by default from v1.4.0 on: a file encrypted to one stays secret
+The examples above use post-quantum keys (ML-KEM-768 hybridised with X25519, which go-age
+calls `HybridIdentity` and `HybridRecipient`), as go-age's `age-keygen` generates by default
+from v1.4.0 on: a file encrypted to one stays secret
 against a future quantum computer. X25519 keys (`age1…`, `AGE-SECRET-KEY-1…`) are smaller,
 and are still read and written:
 
@@ -341,6 +344,11 @@ using var keys = Identities.Parse(File.ReadAllText("keys.txt")); // an identity 
 `age1tagpq1…`, a plugin's `age1name1…`, or an SSH public key. `Identities.ParseOne` reads
 `AGE-SECRET-KEY-1…`, `AGE-SECRET-KEY-PQ-1…`, a plugin's `AGE-PLUGIN-…`, or an SSH private
 key that has no passphrase; `SshIdentity.Parse` reads one that has.
+
+A single key read from a file needs its line ending trimmed (`File.ReadAllText(path).Trim()`):
+as in go-age, an age key with whitespace in it is refused. An SSH public key line is read
+with or without one, as `authorized_keys` lines are. `Recipients.Parse` and
+`Identities.Parse` read whole files, comments and blank lines included.
 
 An `Identities` set parsed from a file owns its keys: disposing it clears them.
 Identities you build a set from stay yours to dispose. What "clears" covers is in
@@ -511,13 +519,33 @@ Everything this library throws while reading or writing a file is an `AgeExcepti
 | Type | Means |
 | --- | --- |
 | `AgeFormatException` | The file does not parse: a malformed header, stanza or armor, or a parsing limit exceeded |
-| `AgeAuthenticationException` | A cryptographic check failed: the header MAC, a payload chunk, or a truncated or extended file. Tampered with or damaged |
+| `AgeAuthenticationException` | A cryptographic check failed: the header MAC, a payload chunk, or a truncated or extended file, tampered with or damaged. Also a protected key's wrong passphrase, which its decryption cannot tell from damage |
 | `NoIdentityMatchException` | None of the identities opened any of the file's stanzas |
 | `AgePluginException` | A plugin failed to start, misbehaved, or reported an error |
 | `AgeException` itself | A caller's mistake found only mid-way, such as recipients with different security labels, or more recipient stanzas than a header holds |
 
 Parsing a key, recipient or identity from text throws `FormatException`, as .NET's own
 `Parse` methods do.
+
+A wrong passphrase shows up in one of two ways, depending on what it protects:
+
+- **A file encrypted with a passphrase:** `NoIdentityMatchException`, as in go-age, since a
+  passphrase is one more identity to try. Its mismatch says `incorrect passphrase`.
+- **A protected key** (an SSH key, or an identity file encrypted with a passphrase):
+  `AgeAuthenticationException`. A prompt that returns null cancels with an `AgeException`.
+
+```csharp
+catch (NoIdentityMatchException ex) when (ex.Mismatches.Any(m =>
+    m.StanzaType == "scrypt" && m.Reason == IdentityMismatchReason.NoStanzaForIt))
+{
+    // the file's passphrase was wrong
+}
+```
+
+Decrypting from one stream into another writes each chunk once it is verified, so when a
+later chunk fails, the output already holds the plaintext before it. Write to a temporary
+file and move it into place once decryption has finished, or decrypt to memory, if a
+partial result must never be seen.
 
 When no identity opens a file, `NoIdentityMatchException` says what the file holds
 (`StanzaTypes`) and why each identity, in the order tried, did not open it (`Mismatches`).

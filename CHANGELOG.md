@@ -31,7 +31,7 @@ itself:
 | `AgeKeygen.Generate`, `GeneratePq` | `X25519Identity.Generate`, `MlKem768X25519Identity.Generate` |
 | `AgeKeygen.ParseIdentity`, `ParsePqIdentity`, `ParseRecipient`, `ParsePqRecipient` | each type's `Parse`, or `Identities.ParseOne` and `Recipients.ParseOne` for a key of any type |
 | `AgeKeygen.ParseIdentityFile`, `ParseRecipientsFile` | `Identities.Parse`, `Recipients.Parse` |
-| `AgeKeygen.ParseSshIdentity`, `ParseSshRecipient` | `SshIdentity.Parse` (a protected key is an `EncryptedSshIdentity`, decrypted only when needed); `SshEd25519Recipient.Parse`, `SshRsaRecipient.Parse` |
+| `AgeKeygen.ParseSshIdentity`, `ParseSshRecipient` | `SshIdentity.Parse`, which returns an `IIdentityWithRecipient`, so `.Recipient` needs no cast (a protected key is an `EncryptedSshIdentity`, decrypted only when needed); `SshEd25519Recipient.Parse`, `SshRsaRecipient.Parse` |
 | `AgeKeygen.DecryptIdentityFile` | `EncryptedIdentityFile`, decrypted the first time it is needed |
 | `AgeKeygen.EncryptIdentityFile` | encrypt the file's text to a `Passphrase` with `Recipients` |
 | `ScryptRecipient` | `Passphrase`, for encrypting and decrypting; its UTF-8 bytes are cleared by `Dispose`. The maximum work factor accepted is `Passphrase.MaxWorkFactor` (22) |
@@ -110,7 +110,14 @@ Compared with preview.7, for the parts of the API that carried over.
 - `NoIdentityMatchException.Message` shows at most eight stanza types of 32 characters
   each; `StanzaTypes` holds them all, in full.
 - `Recipients.Parse` and `Identities.Parse` name a line they refuse by its number, and no
-  longer repeat the line. `ParseOne` still names its argument.
+  longer repeat the line. `Recipients.ParseOne` still names its argument, unless it is an
+  identity (`AGE-SECRET-KEY-…`, `AGE-PLUGIN-…`): then it says so, without the key.
+- Mistakes a first-time user makes are named: a wrong passphrase for a file is
+  `incorrect passphrase` in its `NoIdentityMatchException`, as go-age words it; a recipient
+  given to an identity's `Parse` is called a recipient (it said "must be uppercase"); a key
+  with its line ending says to trim it; `Identities.Parse` given an SSH key points to
+  `SshIdentity.Parse`; empty input says a stream may need rewinding (it said
+  "empty header"); seeking a decrypted stream that cannot seek says why.
 - The SSH recipients' `ToString` gives the `authorized_keys` line without a comment, which
   `Parse` reads back (it gave the type name).
 - A protected SSH key that decrypts to something unusable says only that, with no text

@@ -32,12 +32,12 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     public override bool CanRead => true;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
-    public override long Length => throw new NotSupportedException();
+    public override long Length => throw CannotSeek();
 
     public override long Position
     {
-        get => throw new NotSupportedException();
-        set => throw new NotSupportedException();
+        get => throw CannotSeek();
+        set => throw CannotSeek();
     }
 
     public override int Read(byte[] buffer, int offset, int count)
@@ -293,7 +293,11 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     }
 
     public override long Seek(long offset, SeekOrigin origin) =>
-        throw new NotSupportedException();
+        throw CannotSeek();
+
+    // DecryptReader seeks only in a binary file on a stream that seeks.
+    private static NotSupportedException CannotSeek() =>
+        new("this decrypted stream reads from start to end: random access needs a binary (not armored) file on a stream that can seek");
 
     public override void SetLength(long value) =>
         throw new NotSupportedException();
