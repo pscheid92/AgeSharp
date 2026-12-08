@@ -140,6 +140,8 @@ public sealed class IdentityMismatch
     public string Explanation => Reason switch
     {
         IdentityMismatchReason.NoStanzaOfItsType => $"the file has no {StanzaType} stanza",
+        // go-age's words for a passphrase that opens none of the file's scrypt stanzas (scrypt.go).
+        IdentityMismatchReason.NoStanzaForIt when StanzaType == "scrypt" => "incorrect passphrase",
         IdentityMismatchReason.NoStanzaForIt => $"the file's {StanzaType} stanzas are not for it",
         _ => "it opened none of the stanzas",
     };

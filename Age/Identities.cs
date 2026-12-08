@@ -143,10 +143,10 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
 
         return s.TrimStart().StartsWith("-----BEGIN", StringComparison.Ordinal)
             ? SshIdentity.Parse(s)
-            : ParseLine(s, "identity", plugins);
+            : ParseLine(s, null, plugins);
     }
 
-    private static IIdentity ParseLine(string line, string where, IPluginCallbacks? plugins)
+    private static IIdentity ParseLine(string line, string? where, IPluginCallbacks? plugins)
     {
         try
         {
@@ -161,12 +161,20 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
         }
         catch (FormatException ex)
         {
-            throw new FormatException($"invalid identity ({where}): {ex.Message}", ex);
+            throw new FormatException($"invalid identity{Where(where)}: {ex.Message}", ex);
         }
 
+        // An identity file holds age identities only, as go-age's ParseIdentities reads it.
+        if (line.StartsWith("-----BEGIN", StringComparison.Ordinal))
+            throw new FormatException(
+                $"unrecognized identity{Where(where)}: an identity file cannot hold an SSH private key; " +
+                "read the key file whole with Identities.ParseOne or SshIdentity.Parse");
+
         throw new FormatException(
-            $"unrecognized identity ({where}): expected AGE-SECRET-KEY-1..., " +
+            $"unrecognized identity{Where(where)}: expected AGE-SECRET-KEY-1..., " +
             "AGE-SECRET-KEY-PQ-1... or AGE-PLUGIN-... with no surrounding whitespace");
+
+        static string Where(string? where) => where is null ? "" : $" ({where})";
     }
 
     /// <summary>

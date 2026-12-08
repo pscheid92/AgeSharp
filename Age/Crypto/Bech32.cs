@@ -116,7 +116,9 @@ internal static class Bech32
             // Printable ASCII only (BIP-173), as go-age checks: the case folding below is
             // Unicode's, which turns U+212A KELVIN SIGN into a 'k' the checksum then accepts.
             if (c is < (char)33 or > (char)126)
-                throw new FormatException($"invalid bech32 string: character U+{(int)c:X4} is not printable ASCII");
+                throw new FormatException(c is '\r' or '\n'
+                    ? $"invalid bech32 string: it contains a line break (U+{(int)c:X4}); a key read from a file needs its line ending trimmed"
+                    : $"invalid bech32 string: character U+{(int)c:X4} is not printable ASCII");
 
             switch (c)
             {

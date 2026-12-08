@@ -5,7 +5,8 @@ using AgeSharp;
 namespace AgeSharp;
 
 /// <summary>
-/// A post-quantum ML-KEM-768-X25519 hybrid identity (<c>AGE-SECRET-KEY-PQ-1…</c>),
+/// A post-quantum ML-KEM-768-X25519 hybrid identity (<c>AGE-SECRET-KEY-PQ-1…</c>), go-age's
+/// <c>HybridIdentity</c>,
 /// stored as its 32-byte generation seed. Disposing zeroes the seed; instances
 /// are safe for concurrent <see cref="TryUnwrap"/> calls.
 /// </summary>
@@ -54,6 +55,7 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
     public static MlKem768X25519Identity Parse(string s)
     {
         ArgumentNullException.ThrowIfNull(s);
+        IdentityText.RefuseARecipient(s);
 
         if (s != s.ToUpperInvariant())
             throw new FormatException("age secret key must be uppercase");

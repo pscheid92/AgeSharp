@@ -171,7 +171,11 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     {
         ArgumentNullException.ThrowIfNull(s);
 
-        return ParseKnown(s, plugins) ?? throw new FormatException($"unrecognized recipient: {s}");
+        // The argument is named, being the caller's own, unless it is a secret key given in the
+        // wrong place: that would put the key in a log.
+        return ParseKnown(s, plugins) ?? throw new FormatException(IdentityText.LooksLikeAnIdentity(s)
+            ? "unrecognized recipient: this is an identity (a secret key), not a recipient; its recipient is what to encrypt to"
+            : $"unrecognized recipient: {s}");
     }
 
     // The recipient, or null when the text is of no known type. Null rather than an exception,

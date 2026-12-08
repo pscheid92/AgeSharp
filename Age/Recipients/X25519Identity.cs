@@ -75,6 +75,7 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
     public static X25519Identity Parse(string s)
     {
         ArgumentNullException.ThrowIfNull(s);
+        IdentityText.RefuseARecipient(s);
 
         if (s != s.ToUpperInvariant())
             throw new FormatException("age secret key must be uppercase");

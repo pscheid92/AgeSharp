@@ -25,7 +25,7 @@ public static class SshIdentity
     /// The key is malformed or of another type, or it is passphrase-protected: use
     /// <see cref="Parse(string, Func{char[]})"/> for a key that may be.
     /// </exception>
-    public static IIdentity Parse(string pemText)
+    public static IIdentityWithRecipient Parse(string pemText)
     {
         ArgumentNullException.ThrowIfNull(pemText);
 
@@ -52,7 +52,7 @@ public static class SshIdentity
     /// does not read is accepted, and refused once a file is addressed to it, before the
     /// passphrase is asked for.
     /// </exception>
-    public static IIdentity Parse(string pemText, Func<char[]?> passphrase)
+    public static IIdentityWithRecipient Parse(string pemText, Func<char[]?> passphrase)
     {
         ArgumentNullException.ThrowIfNull(pemText);
         ArgumentNullException.ThrowIfNull(passphrase);
@@ -80,7 +80,7 @@ public static class SshIdentity
     /// in go-age). A key protected with a cipher this library does not decrypt is accepted,
     /// and refused once a file is addressed to it, before the passphrase is asked for.
     /// </exception>
-    public static IIdentity Parse(string pemText, string publicKey, Func<char[]?> passphrase)
+    public static IIdentityWithRecipient Parse(string pemText, string publicKey, Func<char[]?> passphrase)
     {
         ArgumentNullException.ThrowIfNull(pemText);
         ArgumentNullException.ThrowIfNull(publicKey);

@@ -15,3 +15,9 @@ AgeSharp.AgePlugin.Run(string![]! args) -> int
 AgeSharp.PluginIdentity.Recipient.get -> AgeSharp.PluginRecipient!
 AgeSharp.Passphrase.WrapWithLabels(System.ReadOnlySpan<byte> fileKey) -> AgeSharp.LabelledStanzas
 static AgeSharp.Recipients.ParsePostQuantum(string! text) -> AgeSharp.Recipients!
+*REMOVED*static AgeSharp.SshIdentity.Parse(string! pemText) -> AgeSharp.IIdentity!
+*REMOVED*static AgeSharp.SshIdentity.Parse(string! pemText, string! publicKey, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentity!
+*REMOVED*static AgeSharp.SshIdentity.Parse(string! pemText, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentity!
+static AgeSharp.SshIdentity.Parse(string! pemText) -> AgeSharp.IIdentityWithRecipient!
+static AgeSharp.SshIdentity.Parse(string! pemText, string! publicKey, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentityWithRecipient!
+static AgeSharp.SshIdentity.Parse(string! pemText, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentityWithRecipient!

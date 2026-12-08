@@ -1,0 +1,165 @@
+using System.Text;
+using AgeSharp;
+using Xunit;
+
+namespace Age.Tests;
+
+/// <summary>
+/// The mistakes a first-time user made in the API trial of 2026-12-08, each with an error that
+/// names it. The library refuses the same things as before; only the words are new.
+/// </summary>
+public class NewcomerMistakesTests
+{
+    private static string Fixture(string name) =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", name));
+
+    // go-age's words (scrypt.go), in the mismatch and so in the message.
+    [Fact]
+    public void AWrongPassphrase_IsCalledThat()
+    {
+        using var right = new Passphrase("right");
+        using var wrong = new Passphrase("wrong");
+        var file = new Recipients(right).Encrypt("x"u8);
+
+        var ex = Assert.Throws<NoIdentityMatchException>(() => new Identities(wrong).Decrypt(file));
+
+        var mismatch = Assert.Single(ex.Mismatches);
+        Assert.Equal(IdentityMismatchReason.NoStanzaForIt, mismatch.Reason);
+        Assert.Equal("incorrect passphrase", mismatch.Explanation);
+        Assert.EndsWith("Passphrase: incorrect passphrase", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARecipientParsedAsAnIdentity_IsCalledARecipient()
+    {
+        using var classic = X25519Identity.Generate();
+        using var postQuantum = MlKem768X25519Identity.Generate();
+
+        var x25519 = Assert.Throws<FormatException>(() => X25519Identity.Parse(classic.Recipient.ToString()));
+        var hybrid = Assert.Throws<FormatException>(() => MlKem768X25519Identity.Parse(postQuantum.Recipient.ToString()!));
+
+        Assert.StartsWith("this is a recipient (a public key), not an identity", x25519.Message, StringComparison.Ordinal);
+        Assert.StartsWith("this is a recipient (a public key), not an identity", hybrid.Message, StringComparison.Ordinal);
+    }
+
+    // Refused as go-age refuses it (Bech32 allows printable ASCII only), in words that say what to do.
+    [Fact]
+    public void AKeyWithItsLineEnding_IsRefused_SayingToTrimIt()
+    {
+        using var identity = X25519Identity.Generate();
+
+        var ex = Assert.Throws<FormatException>(() => X25519Identity.Parse(identity.ToSecretString() + "\n"));
+        var recipientEx = Assert.Throws<FormatException>(() => Recipients.ParseOne(identity.Recipient + "\r\n"));
+
+        Assert.Contains("a line break (U+000A)", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("a line break (U+000D)", recipientEx.Message, StringComparison.Ordinal);
+        Assert.Contains("is not printable ASCII", Assert.Throws<FormatException>(() => X25519Identity.Parse(" " + identity.ToSecretString()[1..])).Message, StringComparison.Ordinal);
+    }
+
+    // ParseOne names a recipient it cannot read, which is the caller's own text, but not a
+    // secret key given in its place: that would put the key in a log.
+    [Fact]
+    public void AnIdentityParsedAsARecipient_IsNotRepeated()
+    {
+        using var classic = X25519Identity.Generate();
+        using var postQuantum = MlKem768X25519Identity.Generate();
+        var plugin = new AgePlugin("example").EncodeIdentity([1, 2, 3]);
+
+        foreach (var secret in new[] { classic.ToSecretString(), classic.ToSecretString().ToLowerInvariant(), postQuantum.ToSecretString(), plugin })
+        {
+            var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(secret));
+
+            Assert.DoesNotContain(secret[15..], ex.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.StartsWith("unrecognized recipient: this is an identity (a secret key)", ex.Message, StringComparison.Ordinal);
+        }
+    }
+
+    // An SSH private key given as a recipient: no line of it is repeated.
+    [Fact]
+    public void AnSshPrivateKeyParsedAsARecipient_IsNotRepeated()
+    {
+        var pem = Fixture("ed25519_plain");
+
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(pem));
+
+        Assert.StartsWith("unrecognized recipient: this is an identity (a secret key)", ex.Message, StringComparison.Ordinal);
+        foreach (var line in pem.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            Assert.DoesNotContain(line, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARecipientParseOneCannotRead_IsStillNamed()
+    {
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne("NOT-A-VALID-RECIPIENT"));
+
+        Assert.Equal("unrecognized recipient: NOT-A-VALID-RECIPIENT", ex.Message);
+    }
+
+    [Fact]
+    public void IdentitiesParseOne_SaysInvalidIdentity_Once()
+    {
+        var ex = Assert.Throws<FormatException>(() => Identities.ParseOne("AGE-SECRET-KEY-1XYZ"));
+
+        Assert.StartsWith("invalid identity: ", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnSshKeyInAnIdentityFile_PointsToWhereSshKeysAreRead()
+    {
+        var ex = Assert.Throws<FormatException>(() => Identities.Parse(Fixture("ed25519_plain")));
+
+        Assert.StartsWith("unrecognized identity (line 1 of the identity file): an identity file cannot hold an SSH private key", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("SshIdentity.Parse", ex.Message, StringComparison.Ordinal);
+    }
+
+    // What a stream written to and not rewound gives.
+    [Fact]
+    public void EmptyInput_SaysAStreamMayNeedRewinding()
+    {
+        using var identity = X25519Identity.Generate();
+        var encrypted = new MemoryStream();
+        new Recipients(identity.Recipient).Encrypt(new MemoryStream("x"u8.ToArray()), encrypted);
+
+        var ex = Assert.Throws<AgeFormatException>(() => new Identities(identity).Decrypt(encrypted, new MemoryStream()));
+
+        Assert.StartsWith("empty input: no age header", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("rewound", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SeekingAnArmoredFile_SaysRandomAccessNeedsABinaryOne()
+    {
+        using var identity = X25519Identity.Generate();
+        var armored = new Recipients(identity.Recipient).Encrypt("x"u8, new AgeEncryptOptions { Armor = true });
+        using var reader = new Identities(identity).DecryptReader(new MemoryStream(armored));
+
+        Assert.False(reader.CanSeek);
+        foreach (var attempt in new Action[] { () => reader.Seek(1, SeekOrigin.Begin), () => _ = reader.Length, () => _ = reader.Position, () => reader.Position = 0 })
+            Assert.Contains("random access needs a binary (not armored) file", Assert.Throws<NotSupportedException>(attempt).Message, StringComparison.Ordinal);
+    }
+
+    // Each SshIdentity.Parse returns an identity that knows its recipient, so this compiles.
+    [Fact]
+    public void EverySshIdentityParse_GivesTheRecipient()
+    {
+        var publicKey = Fixture("rsa_plain.pub");
+        IIdentityWithRecipient[] identities =
+        [
+            SshIdentity.Parse(Fixture("ed25519_plain")),
+            SshIdentity.Parse(Fixture("ed25519_aes256ctr"), () => null),
+            SshIdentity.Parse(Fixture("rsa_legacy_pem"), publicKey, () => null),
+        ];
+
+        try
+        {
+            Assert.Equal(Fixture("ed25519_plain.pub").Split(' ')[..2], identities[0].Recipient.ToString()!.Split(' ')[..2]);
+            Assert.Equal(publicKey.Split(' ')[..2], identities[2].Recipient.ToString()!.Split(' ')[..2]);
+            Assert.NotNull(identities[1].Recipient);
+        }
+        finally
+        {
+            foreach (var identity in identities)
+                identity.Dispose();
+        }
+    }
+}
