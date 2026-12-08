@@ -1,0 +1,168 @@
+# Changelog
+
+Release notes for each published version are in the
+[GitHub releases](https://github.com/pscheid92/AgeSharp/releases). This file collects
+what has changed on `main` since the last one, so it can become the next release's notes.
+
+## Unreleased
+
+Changes since `v0.2.0-preview.7` (#108–#160).
+
+The public API was rebuilt around domain types and is now frozen: `PublicAPI.Shipped.txt`
+lists it, and it changes only by additions from here on. Code written against preview.7
+needs the changes under **Upgrading**.
+
+### Upgrading
+
+**Namespace and assembly.** Everything is in the one namespace `AgeSharp` (was `Age`,
+`Age.Recipients`, `Age.Format` and `Age.Plugin`), and the assembly is `AgeSharp.dll` (was
+`Age.dll`). The NuGet package is still `AgeSharp`.
+
+**Encrypting and decrypting.** The static `AgeEncrypt` and `AgeKeygen` are gone. A
+`Recipients` set encrypts and an `Identities` set decrypts, and each key type parses
+itself:
+
+| preview.7 | now |
+|---|---|
+| `AgeEncrypt.Encrypt`, `EncryptDetached`, `EncryptReader` | `new Recipients(…).Encrypt`, `EncryptDetached`, `EncryptReader`, plus `EncryptWriter` and the `…Async` forms; armor is `AgeEncryptOptions.Armor` |
+| `AgeEncrypt.Decrypt`, `DecryptDetached`, `DecryptReader` | `new Identities(…).Decrypt`, `DecryptDetached`, `DecryptReader`, plus `DecryptWriter` and the `…Async` forms |
+| `AgeRandomAccess` | `Identities.DecryptReader` on a seekable stream returns a seekable reader |
+| `AgeLimits` | `AgeDecryptOptions` (`MaxHeaderBytes`, `MaxRecipientStanzas`, `MaxStanzaArguments`, `MaxArmorLineBytes`, `RequireArmor`) |
+| `AgeKeygen.Generate`, `GeneratePq` | `X25519Identity.Generate`, `MlKem768X25519Identity.Generate` |
+| `AgeKeygen.ParseIdentity`, `ParsePqIdentity`, `ParseRecipient`, `ParsePqRecipient` | each type's `Parse`, or `Identities.ParseOne` and `Recipients.ParseOne` for a key of any type |
+| `AgeKeygen.ParseIdentityFile`, `ParseRecipientsFile` | `Identities.Parse`, `Recipients.Parse` |
+| `AgeKeygen.ParseSshIdentity`, `ParseSshRecipient` | `SshIdentity.Parse` (a protected key is an `EncryptedSshIdentity`, decrypted only when needed); `SshEd25519Recipient.Parse`, `SshRsaRecipient.Parse` |
+| `AgeKeygen.DecryptIdentityFile` | `EncryptedIdentityFile`, decrypted the first time it is needed |
+| `AgeKeygen.EncryptIdentityFile` | encrypt the file's text to a `Passphrase` with `Recipients` |
+| `ScryptRecipient` | `Passphrase`, for encrypting and decrypting; its UTF-8 bytes are cleared by `Dispose`. The maximum work factor accepted is `Passphrase.MaxWorkFactor` (22) |
+
+**Exceptions.** `AgeHeaderException`, `AgeArmorException`, `AgeHmacException` and
+`AgePayloadException` are replaced by two:
+- `AgeFormatException` for input that is malformed.
+- `AgeAuthenticationException` for input that fails authentication: the header MAC, the
+  payload, or a wrong passphrase.
+
+Both derive from `AgeException`, as does `AgePluginException`. `NoIdentityMatchException`
+now says why nothing matched: `StanzaTypes` lists the stanza types in the file, and
+`Mismatches` lists why each identity didn't match.
+
+**Custom recipients and identities.**
+- `IRecipient.Wrap` returns a list of stanzas, and a recipient with labels implements
+  `IRecipientWithLabels`.
+- `IIdentity.Unwrap`, which returned the file key as an array, is now `TryUnwrap(stanza,
+  Span<byte> fileKey)`, which writes it into the caller's buffer.
+- An identity that knows its recipient implements `IIdentityWithRecipient`.
+
+**Plugins.** Every `IPluginCallbacks` method is now passed the plugin's name. A secret is
+asked for as `char[]`, and `null` cancels. Every passphrase prompt in the library takes a
+`Func<char[]?>`.
+
+### New
+
+- **Writing age plugins in .NET:** `AgePlugin`, after go-age's `plugin` package (#136).
+- **Plugin identities have a recipient:** `PluginIdentity.Recipient`, so a file can be
+  encrypted to the identities in a key file, plugins included (#133).
+- **Reading armored input from a pipe or a network stream:** armor is detected by reading
+  ahead (#116).
+- **Headers, armor and file keys:**
+  - `AgeHeader.Read` and `ReadAsync` read a header on its own.
+  - `Armor.Encode` and `Armor.Decode` read and write armor.
+  - `Identities.UnwrapFileKey` and `FileKeyIdentity` extract a file key and decrypt with a
+    known one, as go-age's `ExtractHeader` and `DecryptHeader` do (#121, #126).
+- **Recipients files of post-quantum keys only:** `Recipients.ParsePostQuantum` reads
+  `age1pq1…` and `age1tagpq1…` lines only (#158).
+- **Labels for a passphrase:** `Passphrase.WrapWithLabels` declares a random label and
+  `postquantum`, as go-age's scrypt recipient does (#158).
+- **More SSH keys:** unprotected OpenSSH keys that BouncyCastle's reader refuses but
+  OpenSSH and go-age read are now read, through SSH.NET (#108).
+
+### Behaviour changes
+
+**Errors**
+- A payload cut off in its nonce is `AgeAuthenticationException`, as `Decrypt` documented
+  (was `AgeFormatException`).
+- A wrong passphrase for an `EncryptedIdentityFile` or a protected SSH key is
+  `AgeAuthenticationException`. It was the base `AgeException`, so `catch (AgeException)`
+  still catches it.
+- An `EncryptedIdentityFile` whose decrypted contents are not an identity file is
+  `AgeFormatException` (was a raw `FormatException`).
+- A null argument to a `Parse` method or to `TryUnwrap` is an `ArgumentNullException`
+  everywhere. Ten parsers and every identity threw `NullReferenceException`.
+- A file key of the wrong size from a plugin is `AgePluginException` (was
+  `AgeFormatException`).
+- The SSH identities' `Recipient` throws `ObjectDisposedException` after `Dispose`, as the
+  interface says.
+
+**Error messages**
+- Text that an error repeats from a file, a key or a plugin is quoted and cut to a length,
+  as in `unexpected line in header: "…"`.
+- A plugin's error message and stderr have their control characters written out, except
+  line breaks and tabs, which are kept as go-age keeps them.
+- A byte in an armor body that is not base64 is named by its value (`0xE9`, was `'?'`).
+- `NoIdentityMatchException.Message` shows at most eight stanza types of 32 characters
+  each; `StanzaTypes` holds them all, in full.
+- `Recipients.Parse` names a line that is no recipient by its number, and no longer
+  repeats the line. `ParseOne` still names its argument.
+- A protected SSH key that decrypts to something unusable says only that, with no text
+  and no inner exception from SSH.NET. A wrong passphrase for a legacy PEM key carries no
+  inner exception either.
+
+**Decided as go-age decides**
+- An indented armor begin line, and non-ASCII in a Bech32 key, are refused.
+- An `ssh-ed25519` stanza's share is checked before its tag, and one whose body is not 32
+  bytes is no match rather than an error.
+- An SSH RSA identity under 2048 bits has a `Recipient` (the property threw
+  `ArgumentException`); encrypting to it is an `AgeException`. A passphrase-protected one
+  now parses and decrypts; it was refused when read.
+- SSH private keys that OpenSSH and go-age refuse are refused when parsed, with a
+  `FormatException`:
+  - PKCS#1 DER under the `OPENSSH PRIVATE KEY` label, which is what BouncyCastle writes
+    for RSA.
+  - An Ed25519 private key field of other than 64 bytes.
+  - In PKCS#1 or PKCS#8, an exponent above 2^31 − 1, or CRT values that do not belong to
+    the key, as Go refuses them since 1.24.
+
+  A passphrase-protected OpenSSH key is decrypted by SSH.NET, which still reads an Ed25519
+  field of the wrong length.
+- Encrypting to more than 1024 recipient stanzas is an `AgeException`, as go-age refuses
+  it from v1.4.0 on. AgeSharp used to write such a file and then refuse to read it.
+
+**Tagged recipients**
+- `age1tag1…` and `age1tagpq1…` recipients write `p256tagv2` and `mlkem768p256tagv2`
+  stanzas, no longer `p256tag` and `mlkem768p256tag`, as go-age does from v1.4.0 on
+  (#154).
+- A plugin that knows only the old stanzas ignores the new ones. So a file encrypted to
+  such a recipient decrypts with age-plugin-yubikey v0.6.0 or later and age-plugin-se
+  v0.3.0 or later, but not with age-plugin-tpm v1.0.1, the latest release when this
+  changed.
+
+**The plugin protocol**
+- Its stanzas are read with the header's parser and line rules, in the client and in
+  `AgePlugin`, as go-age reads both with one. Refused now, where they were accepted or
+  misread:
+  - a CR anywhere, so CRLF line endings too
+  - a byte outside ASCII
+  - more than 130 arguments
+  - output that ends partway through a line
+
+  A malformed stanza is reported as `plugin sent a malformed stanza: …` (or
+  `client sent …`), in the parser's words.
+- `PluginRecipient.Parse` refuses an uppercase recipient, and `PluginIdentity.Parse` a
+  lowercase identity. `AgePlugin` reports either as that key's error, as go-age does.
+- `AgePlugin` refuses a labelled recipient for a client without label support, and takes
+  `unsupported` as a refusal, as rage does.
+- An `AgePlugin` handler that returns null, or a recipient that wraps to a null stanza, is
+  that key's error and exit code 3. It was an exception out of `Run`.
+- A plugin's stderr is read in a fixed amount of memory: the last 20 lines, as far as an
+  error shows them. One line without an end used to grow the client by as much as the
+  plugin wrote. A last line the plugin did not end is shown even while something else
+  holds its stderr open.
+
+### Also in this release
+
+- Secrets AgeSharp holds itself are cleared once used, and the README's "Secrets in memory"
+  section says which copies are not AgeSharp's to clear (#131, #132, #156).
+- The tagged recipients' P-256 exchange runs in constant time on the platform's
+  `ECDiffieHellman`. BouncyCastle's is kept for the browser (#135).
+- The README's examples start from post-quantum keys (`MlKem768X25519Identity`).
+- CI runs the tests against go-age 1.4.0 and its tagged-recipient test plugin (#150, #152).
