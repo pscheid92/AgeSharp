@@ -19,14 +19,11 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
     private const int WrappedKeySize = 32; // 16-byte file key + 16-byte Poly1305 tag
 
     private readonly byte[] _rawPrivateKey;
-    private readonly byte[] _publicKey;
-    private bool _disposed;
+    private byte[]? _publicKey;
+    private volatile bool _disposed;
 
-    private X25519Identity(byte[] rawPrivateKey)
-    {
+    private X25519Identity(byte[] rawPrivateKey) =>
         _rawPrivateKey = rawPrivateKey;
-        _publicKey = CryptoHelper.X25519PublicKey(rawPrivateKey);
-    }
 
     /// <summary>The matching public recipient (<c>age1…</c>), derived from the secret key.</summary>
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
@@ -41,8 +38,27 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
         }
     }
 
-    // Derived once: deriving it from X25519PrivateKeyParameters copied the private key each time.
-    private X25519PublicKeyParameters PublicKeyParams => new(_publicKey);
+    private X25519PublicKeyParameters PublicKeyParams => new(PublicKey);
+
+    // Derived on first use and kept, so creating or parsing an identity costs no scalar
+    // multiplication, and unwrapping costs one, not two. Two threads may both derive it;
+    // they get the same bytes, and the first one stored wins.
+    private byte[] PublicKey
+    {
+        get
+        {
+            var key = Volatile.Read(ref _publicKey);
+            if (key is not null)
+                return key;
+
+            key = CryptoHelper.X25519PublicKey(_rawPrivateKey);
+
+            // A Dispose that ran during the derivation may have zeroed the key under it:
+            // keep nothing derived from a half-cleared key.
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return Interlocked.CompareExchange(ref _publicKey, key, null) ?? key;
+        }
+    }
 
     /// <summary>Generates a new identity from a cryptographically secure random key.</summary>
     public static X25519Identity Generate()
