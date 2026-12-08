@@ -40,6 +40,10 @@ public class SshKeysGoAgeRefusesTests
             { "PKCS#1 with a wrong q^-1 mod p", Pkcs1Pem(rsa, qInv: rsa.QInv.Add(BigInteger.One).Mod(rsa.P)) },
             { "PKCS#1 with d mod p-1 not below p-1", Pkcs1Pem(rsa, dp: rsa.DP.Add(rsa.P.Subtract(BigInteger.One))) },
 
+            // x/crypto ssh: "ssh: rsa prime too large", in its OpenSSH key parser: primes of at
+            // most 8192 bits, so a hostile key cannot make the CRT values costly to compute.
+            { "an OpenSSH key with a prime over 8192 bits", SshKeys.RsaOpenSshPem(WithAPrimeOver8192Bits()) },
+
             // ParsePKCS8PrivateKey reads the PKCS#1 inside with ParsePKCS1PrivateKey.
             { "PKCS#8 with a wrong d mod p-1", Pkcs8Pem(rsa, dp: rsa.DP.Subtract(BigInteger.Two)) },
         };
@@ -108,6 +112,25 @@ public class SshKeysGoAgeRefusesTests
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(Pkcs1Pem(SshKeys.NewRsaKey(exponent: (1L << 31) + 11))));
 
         Assert.Contains("public exponent too large", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOpenSshKeyWithAPrimeOver8192Bits_SaysSo()
+    {
+        var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(SshKeys.RsaOpenSshPem(WithAPrimeOver8192Bits())));
+
+        Assert.Contains("prime too large", ex.Message, StringComparison.Ordinal);
+    }
+
+    // The limit is checked before anything else of the private numbers, so they need not be
+    // sound: p is 8200 bits and q one of 512, which keeps the modulus under 16384 bits.
+    private static RsaPrivateCrtKeyParameters WithAPrimeOver8192Bits()
+    {
+        var p = SshKeys.NoSmallFactors(8200);
+        var q = SshKeys.NewRsaKey(1024).P;
+
+        return new RsaPrivateCrtKeyParameters(p.Multiply(q), BigInteger.ValueOf(65537), BigInteger.One, p, q,
+            BigInteger.One, BigInteger.One, BigInteger.One);
     }
 
     private static string Ed25519WithPrivateField(int length)
