@@ -113,6 +113,77 @@ public class Bech32Tests
         Assert.Throws<FormatException>(() => Bech32.Decode("age1b"));
     }
 
+    // BIP-173's vectors, as go-age's own Bech32 test has them (internal/bech32/bech32_test.go),
+    // with its two exceptions to the spec: strings over 90 characters are accepted, since age's
+    // post-quantum keys are longer. A published oracle for the checksum, not one computed here.
+    public static TheoryData<string> Bip173Valid =>
+    [
+        "A12UEL5L",
+        "a12uel5l",
+        "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
+        "abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw",
+        "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
+        "split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
+        "long10pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7qfcsvr0",
+        "an84characterslonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1569pvx",
+    ];
+
+    public static TheoryData<string> Bip173Invalid =>
+    [
+        "split1checkupstagehandshakeupstreamerranterredcaperred2y9e2w",
+        "s lit1checkupstagehandshakeupstreamerranterredcaperredp8hs2p",
+        "split1cheo2y9e2w",
+        "split1a2y9w",
+        "1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
+        "spl\u007Ft1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
+        "pzry9x0s0muk",
+        "1pzry9x0s0muk",
+        "x1b4n0q5v",
+        "li1dgmt3",
+        "de1lg7wt\u00FF",
+        "A1G7SGD8",
+        "10a06t8",
+        "1qzzfhee",
+    ];
+
+    [Theory]
+    [MemberData(nameof(Bip173Valid))]
+    public void Bip173ValidString_Decodes_AndEncodesBack(string valid)
+    {
+        var (hrp, data) = Bech32.Decode(valid);
+
+        // Decoding lowercases; go-age's Encode gives the case back, this one leaves it lower.
+        Assert.Equal(valid, Bech32.Encode(hrp, data), ignoreCase: true);
+    }
+
+    // go-age's check on every valid vector: one bit flipped after the separator is caught.
+    [Theory]
+    [MemberData(nameof(Bip173Valid))]
+    public void Bip173ValidString_WithOneBitFlipped_IsRejected(string valid)
+    {
+        var position = valid.LastIndexOf('1') + 1;
+        var flipped = valid[..position] + (char)(valid[position] ^ 1) + valid[(position + 1)..];
+
+        Assert.Throws<FormatException>(() => Bech32.Decode(flipped));
+    }
+
+    [Theory]
+    [MemberData(nameof(Bip173Invalid))]
+    public void Bip173InvalidString_IsRejected(string invalid)
+    {
+        Assert.Throws<FormatException>(() => Bech32.Decode(invalid));
+    }
+
+    // go-age's TestDecodeShortDataPart: short data parts, some with U+212A KELVIN SIGN.
+    [Theory]
+    [InlineData("AA3100AC\u212A")]
+    [InlineData("BK1\u212A0JFM")]
+    [InlineData("AQM1KZCML")]
+    public void AShortDataPart_IsRejected(string invalid)
+    {
+        Assert.Throws<FormatException>(() => Bech32.Decode(invalid));
+    }
+
     // The two padding rules of BIP-173's bit conversion, which go-age applies too. Without them
     // a key has more than one spelling: the same bytes, a different string, a valid checksum.
 

@@ -3,3 +3,6 @@ Age.TestKit/testdata/** -text
 
 # ssh-keygen output, read byte for byte
 Age.Tests/TestData/EncryptedSsh/* -text
+
+# Files go-age encrypted, read byte for byte
+Age.Tests/TestData/GoAge/* -text

@@ -28,6 +28,23 @@ internal static class SshKeys
         return (RsaPrivateCrtKeyParameters)generator.GenerateKeyPair().Private;
     }
 
+    /// <summary>
+    /// An odd number of exactly <paramref name="bits"/> bits with no prime factor below 1000:
+    /// as large as a test needs, found at once, and one BouncyCastle accepts as an RSA modulus
+    /// or prime (it refuses a modulus with a small factor). It is not prime.
+    /// </summary>
+    public static Org.BouncyCastle.Math.BigInteger NoSmallFactors(int bits)
+    {
+        var smallPrimes = Enumerable.Range(3, 997).Where(n => Enumerable.Range(2, n - 2).All(d => n % d != 0));
+        var product = smallPrimes.Aggregate(Org.BouncyCastle.Math.BigInteger.One, (p, n) => p.Multiply(Org.BouncyCastle.Math.BigInteger.ValueOf(n)));
+
+        var candidate = Org.BouncyCastle.Math.BigInteger.One.ShiftLeft(bits - 1).Add(Org.BouncyCastle.Math.BigInteger.One);
+        while (!candidate.Gcd(product).Equals(Org.BouncyCastle.Math.BigInteger.One))
+            candidate = candidate.Add(Org.BouncyCastle.Math.BigInteger.Two);
+
+        return candidate;
+    }
+
     /// <summary>The <c>authorized_keys</c> line of an RSA key.</summary>
     public static string RsaAuthorizedKey(RsaKeyParameters key, string comment = "test") =>
         $"ssh-rsa {Convert.ToBase64String(RsaPublicWire(key))} {comment}";

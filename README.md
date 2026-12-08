@@ -127,6 +127,7 @@ using var bob = MlKem768X25519Identity.Generate();
 new Recipients(alice.Recipient, bob.Recipient).Encrypt(input, encrypted);
 
 // Either identity can decrypt
+encrypted.Position = 0;
 new Identities(bob).Decrypt(encrypted, decrypted);
 ```
 
@@ -145,7 +146,11 @@ await to.EncryptAsync(input, encrypted, cancellationToken: ct); // every read an
 
 using var with = new Identities(identity);
 byte[] opened = with.Decrypt(sealedValue);
+
+encrypted.Position = 0;
 await with.DecryptAsync(encrypted, decrypted, cancellationToken: ct);
+
+encrypted.Position = 0;                                         // or as a stream to read from
 await using var reader = await with.DecryptReaderAsync(encrypted, cancellationToken: ct);
 ```
 
@@ -359,7 +364,7 @@ identity file to a `Passphrase`:
 
 ```csharp
 using var passphrase = new Passphrase(characters);
-var protectedKeys = new Recipients(passphrase).Encrypt(Encoding.UTF8.GetBytes(identityFileText));
+var protectedKeys = new Recipients(passphrase).Encrypt(System.Text.Encoding.UTF8.GetBytes(identityFileText));
 ```
 
 ### File keys

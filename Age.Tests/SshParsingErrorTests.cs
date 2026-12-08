@@ -203,6 +203,41 @@ public class SshParsingErrorTests
         Assert.Contains(message, ex.Message);
     }
 
+    // x/crypto ssh, parseRSA: "ssh: rsa modulus too large" past 16384 bits, the largest key
+    // ssh-keygen makes. Both sides of the line, so the limit is neither off nor off by one.
+    [Theory]
+    [InlineData(16384, true)]
+    [InlineData(16385, false)]
+    public void ParseSshRecipient_RsaModulusSize_IsLimitedTo16384Bits(int bits, bool accepted)
+    {
+        var line = RsaPublicKeyWithAModulusOf(bits);
+
+        if (accepted)
+            Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(line));
+        else
+            Assert.Contains("modulus too large", Assert.Throws<FormatException>(() => Recipients.ParseOne(line)).Message);
+    }
+
+    [SkippableTheory]
+    [InlineData(16384, true)]
+    [InlineData(16385, false)]
+    public void Interop_RsaModulusSize_IsLimitedTo16384BitsInGoAgeToo(int bits, bool accepted)
+    {
+        Skip.IfNot(AgeCli.Available, "age CLI not found on PATH");
+        var line = RsaPublicKeyWithAModulusOf(bits);
+
+        if (accepted)
+            Assert.NotEmpty(AgeCli.Encrypt("x"u8.ToArray(), armored: false, line));
+        else
+            Assert.Throws<InvalidOperationException>(() => AgeCli.Encrypt("x"u8.ToArray(), armored: false, line));
+    }
+
+    private static string RsaPublicKeyWithAModulusOf(int bits)
+    {
+        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(Mpint(65537)), .. Field(SshKeys.NoSmallFactors(bits).ToByteArray())];
+        return $"ssh-rsa {Convert.ToBase64String(wire)}";
+    }
+
     // PKCS#1 and PKCS#8 keys, which BouncyCastle's PEM reader turns into key parameters itself.
     [Theory]
     [InlineData("RSA PRIVATE KEY")]
