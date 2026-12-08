@@ -51,8 +51,9 @@ public class NewcomerMistakesTests
         var ex = Assert.Throws<FormatException>(() => X25519Identity.Parse(identity.ToSecretString() + "\n"));
         var recipientEx = Assert.Throws<FormatException>(() => Recipients.ParseOne(identity.Recipient + "\r\n"));
 
-        Assert.Contains("whitespace (U+000A)", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("whitespace (U+000D)", recipientEx.Message, StringComparison.Ordinal);
+        Assert.Contains("a line break (U+000A)", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("a line break (U+000D)", recipientEx.Message, StringComparison.Ordinal);
+        Assert.Contains("is not printable ASCII", Assert.Throws<FormatException>(() => X25519Identity.Parse(" " + identity.ToSecretString()[1..])).Message, StringComparison.Ordinal);
     }
 
     // ParseOne names a recipient it cannot read, which is the caller's own text, but not a
@@ -71,6 +72,19 @@ public class NewcomerMistakesTests
             Assert.DoesNotContain(secret[15..], ex.Message, StringComparison.OrdinalIgnoreCase);
             Assert.StartsWith("unrecognized recipient: this is an identity (a secret key)", ex.Message, StringComparison.Ordinal);
         }
+    }
+
+    // An SSH private key given as a recipient: no line of it is repeated.
+    [Fact]
+    public void AnSshPrivateKeyParsedAsARecipient_IsNotRepeated()
+    {
+        var pem = Fixture("ed25519_plain");
+
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(pem));
+
+        Assert.StartsWith("unrecognized recipient: this is an identity (a secret key)", ex.Message, StringComparison.Ordinal);
+        foreach (var line in pem.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            Assert.DoesNotContain(line, ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

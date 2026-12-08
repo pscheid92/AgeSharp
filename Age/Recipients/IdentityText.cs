@@ -6,12 +6,13 @@ namespace AgeSharp;
 /// </summary>
 internal static class IdentityText
 {
-    /// <summary>Whether the text starts as an age identity does, in either case.</summary>
+    /// <summary>Whether the text starts as an age identity does, in either case, or as a PEM private key.</summary>
     public static bool LooksLikeAnIdentity(string s)
     {
         var text = s.AsSpan().TrimStart();
         return text.StartsWith("AGE-SECRET-KEY-", StringComparison.OrdinalIgnoreCase)
-               || text.StartsWith("AGE-PLUGIN-", StringComparison.OrdinalIgnoreCase);
+               || text.StartsWith("AGE-PLUGIN-", StringComparison.OrdinalIgnoreCase)
+               || text.StartsWith("-----BEGIN", StringComparison.Ordinal);
     }
 
     /// <summary>Refuses a recipient given where an identity is expected, in words that say so.</summary>

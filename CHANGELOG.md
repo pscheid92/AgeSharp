@@ -111,7 +111,8 @@ Compared with preview.7, for the parts of the API that carried over.
   each; `StanzaTypes` holds them all, in full.
 - `Recipients.Parse` and `Identities.Parse` name a line they refuse by its number, and no
   longer repeat the line. `Recipients.ParseOne` still names its argument, unless it is an
-  identity (`AGE-SECRET-KEY-…`, `AGE-PLUGIN-…`): then it says so, without the key.
+  identity (`AGE-SECRET-KEY-…`, `AGE-PLUGIN-…`, or a PEM private key): then it says so,
+  without the key.
 - Mistakes a first-time user makes are named: a wrong passphrase for a file is
   `incorrect passphrase` in its `NoIdentityMatchException`, as go-age words it; a recipient
   given to an identity's `Parse` is called a recipient (it said "must be uppercase"); a key
