@@ -26,8 +26,8 @@ itself:
 |---|---|
 | `AgeEncrypt.Encrypt`, `EncryptDetached`, `EncryptReader` | `new Recipients(…).Encrypt`, `EncryptDetached`, `EncryptReader`, plus `EncryptWriter` and the `…Async` forms; armor is `AgeEncryptOptions.Armor` |
 | `AgeEncrypt.Decrypt`, `DecryptDetached`, `DecryptReader` | `new Identities(…).Decrypt`, `DecryptDetached`, `DecryptReader`, plus `DecryptWriter` and the `…Async` forms |
-| `AgeRandomAccess` | `Identities.DecryptReader` on a seekable stream returns a seekable reader |
-| `AgeLimits` | `AgeDecryptOptions` (`MaxHeaderBytes`, `MaxRecipientStanzas`, `MaxStanzaArguments`, `MaxArmorLineBytes`, `RequireArmor`) |
+| `AgeRandomAccess` | `Identities.DecryptReader` on a seekable, binary (not armored) stream returns a seekable reader |
+| `AgeLimits` | `AgeDecryptOptions` (`MaxHeaderBytes`, `MaxRecipientStanzas`, `MaxStanzaArguments`, `MaxArmorLineBytes`, `RequireArmor`); `MaxHeaderLineBytes` is gone, and `MaxArmorLineBytes` defaults to 1 KiB (was 64 KiB) |
 | `AgeKeygen.Generate`, `GeneratePq` | `X25519Identity.Generate`, `MlKem768X25519Identity.Generate` |
 | `AgeKeygen.ParseIdentity`, `ParsePqIdentity`, `ParseRecipient`, `ParsePqRecipient` | each type's `Parse`, or `Identities.ParseOne` and `Recipients.ParseOne` for a key of any type |
 | `AgeKeygen.ParseIdentityFile`, `ParseRecipientsFile` | `Identities.Parse`, `Recipients.Parse` |
@@ -55,13 +55,19 @@ now says why nothing matched: `StanzaTypes` lists the stanza types in the file, 
 
 **Plugins.** Every `IPluginCallbacks` method is now passed the plugin's name. A secret is
 asked for as `char[]`, and `null` cancels. Every passphrase prompt in the library takes a
-`Func<char[]?>`.
+`Func<char[]?>`, whose characters are cleared once used; `null` cancels, which is an
+`AgeException` ("no passphrase was given for …").
 
 ### New
 
 - **Writing age plugins in .NET:** `AgePlugin`, after go-age's `plugin` package (#136).
+  It reads the protocol with the same parser as the client, exits as go-age's plugins do
+  (a recipient that wraps to nothing, or a handler that returns null, is that key's error
+  and exit code 3), checks the labels it sends, and, as rage does, refuses a labelled
+  recipient for a client without label support and takes `unsupported` as a refusal.
 - **Plugin identities have a recipient:** `PluginIdentity.Recipient`, so a file can be
-  encrypted to the identities in a key file, plugins included (#133).
+  encrypted to the identities in a key file, plugins included;
+  `EncryptedIdentityFile.GetRecipients` now returns those too (#133).
 - **Reading armored input from a pipe or a network stream:** armor is detected by reading
   ahead (#116).
 - **Headers, armor and file keys:**
@@ -77,6 +83,8 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
   OpenSSH and go-age read are now read, through SSH.NET (#108).
 
 ### Behaviour changes
+
+Compared with preview.7, for the parts of the API that carried over.
 
 **Errors**
 - A payload cut off in its nonce is `AgeAuthenticationException`, as `Decrypt` documented
@@ -101,13 +109,20 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
 - A byte in an armor body that is not base64 is named by its value (`0xE9`, was `'?'`).
 - `NoIdentityMatchException.Message` shows at most eight stanza types of 32 characters
   each; `StanzaTypes` holds them all, in full.
-- `Recipients.Parse` names a line that is no recipient by its number, and no longer
-  repeats the line. `ParseOne` still names its argument.
+- `Recipients.Parse` and `Identities.Parse` name a line they refuse by its number, and no
+  longer repeat the line. `ParseOne` still names its argument.
+- The SSH recipients' `ToString` gives the `authorized_keys` line without a comment, which
+  `Parse` reads back (it gave the type name).
 - A protected SSH key that decrypts to something unusable says only that, with no text
   and no inner exception from SSH.NET. A wrong passphrase for a legacy PEM key carries no
   inner exception either.
 
 **Decided as go-age decides**
+- A recipients file without recipients, and an identity file without identities, are
+  refused.
+- A stanza of a protected SSH key's type without arguments is malformed, not skipped.
+- An even RSA exponent, in a public key or a PKCS#1 key, is refused in Go's words
+  ("incorrect public exponent").
 - An indented armor begin line, and non-ASCII in a Bech32 key, are refused.
 - An `ssh-ed25519` stanza's share is checked before its tag, and one whose body is not 32
   bytes is no match rather than an error.
@@ -137,26 +152,23 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
   changed.
 
 **The plugin protocol**
-- Its stanzas are read with the header's parser and line rules, in the client and in
-  `AgePlugin`, as go-age reads both with one. Refused now, where they were accepted or
-  misread:
+- A plugin's stanzas are read with the header's parser and line rules, as go-age reads
+  both with one. Refused now, where they were accepted or misread:
   - a CR anywhere, so CRLF line endings too
   - a byte outside ASCII
   - more than 130 arguments
   - output that ends partway through a line
 
-  A malformed stanza is reported as `plugin sent a malformed stanza: …` (or
-  `client sent …`), in the parser's words.
+  A malformed stanza is reported as `plugin sent a malformed stanza: …`, in the parser's
+  words.
 - `PluginRecipient.Parse` refuses an uppercase recipient, and `PluginIdentity.Parse` a
-  lowercase identity. `AgePlugin` reports either as that key's error, as go-age does.
-- `AgePlugin` refuses a labelled recipient for a client without label support, and takes
-  `unsupported` as a refusal, as rage does.
-- An `AgePlugin` handler that returns null, or a recipient that wraps to a null stanza, is
-  that key's error and exit code 3. It was an exception out of `Run`.
+  lowercase identity, as go-age does.
+- On Windows, only fully qualified `PATH` entries are searched for a plugin, as the spec
+  requires, and quoted entries are read as Go reads them.
 - A plugin's stderr is read in a fixed amount of memory: the last 20 lines, as far as an
   error shows them. One line without an end used to grow the client by as much as the
-  plugin wrote. A last line the plugin did not end is shown even while something else
-  holds its stderr open.
+  plugin wrote. A last line the plugin did not end is shown, and a failure no longer
+  waits while something else, such as a background agent, holds its stderr open.
 
 ### Also in this release
 
