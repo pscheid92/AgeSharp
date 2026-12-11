@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Publish runs this whole workflow before it packs anything, so a release is tested exactly
+  # as a pull request is: on every OS, with the interop tools, warnings as errors.
+  workflow_call:
 
 jobs:
   test:
