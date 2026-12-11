@@ -607,12 +607,63 @@ AgeSharp reads and writes the same files.
 
 ```sh
 make build      # Build
-make test       # Run all tests (interop tests run when age and rage are on PATH)
+make test       # Run all tests (interop tests need the tools below)
 make bench      # Run BenchmarkDotNet benchmarks
 make fuzz       # Fuzz the parsers and the plugin protocol for a minute (FUZZ_SECONDS=900 for longer)
 ```
 
 [Age.Fuzz/README.md](Age.Fuzz/README.md) says what the fuzzer checks and how to reproduce a finding.
+
+### Interop tests
+
+The interop tests run AgeSharp against the other implementations and skip, without failing,
+when a tool is missing. CI installs them all. To run them locally,
+put these on `PATH`:
+
+- `age`, `age-keygen` and `age-plugin-batchpass` 1.4.0 (Homebrew's `age` has all three)
+- `rage` 0.12.1; on macOS, run it with `LANG=en_US.UTF-8`
+- go-age's test plugin for tagged recipients:
+  `go install filippo.io/age/tag/internal/age-plugin-tagtest@v1.4.0`
+
+On macOS or Linux, a full run skips only the three Windows-only tests.
+
+### Project layout
+
+| Project | What it is |
+|---|---|
+| `Age` | The library (`AgeSharp.dll`) |
+| `Age.Tests` | Unit, interop and error tests |
+| `Age.TestKit` | The C2SP conformance vectors, each read every way AgeSharp reads a file |
+| `Age.TestPlugin` | A plugin built on `AgePlugin`, which the plugin tests run as a process |
+| `Age.Fuzz` | A mutation fuzzer over the parsers and the plugin protocol |
+| `Age.Benchmarks` | BenchmarkDotNet benchmarks |
+
+Inside `Age`, the public types sit at the top or in a folder named after the domain concept
+they serve. All of them are in the `AgeSharp` namespace. Internal code takes its folder's
+namespace:
+
+| Folder | Holds |
+|---|---|
+| (top) | `Recipients`, `Identities`, `AgeHeader`, `Armor`, `FileKey`, the options and the exceptions |
+| `Recipients/Contracts` | `IRecipient`, `IIdentity` and the interfaces derived from them |
+| `Recipients/X25519`, `PostQuantum`, `Passphrase`, `Tagged` | Each key type: its recipient, and its identity where AgeSharp decrypts it (tagged recipients encrypt only) |
+| `Ssh` | The SSH recipients and identities; `Ssh/Keys` reads SSH key files |
+| `Plugins` | The plugin client and `AgePlugin`; `Plugins/Protocol` is the wire protocol and the process |
+| `Streaming` | The STREAM payload encryption and the streams built on it |
+| `Format` | `Headers` (header and stanza parsing) and `Armor` |
+| `Crypto` | `Aead` (ChaCha20-Poly1305 backends), `Kem` (X-Wing, MLKEM768-P256, HPKE), `Encodings` (Bech32, Base64) |
+| `Internal` | Limits, protocol constants, small helpers, and the wording of errors |
+
+`Age.Tests` follows the same concepts: `Api`, `Keys`, `Ssh`, `Plugins`, `Streaming`, `Format`,
+`Crypto`, plus `Errors` and `Interop`.
+
+### Public API files
+
+`Age/PublicAPI.Shipped.txt` and `Age/PublicAPI.Unshipped.txt` list every public type and
+member. The `Microsoft.CodeAnalysis.PublicApiAnalyzers` analyzer compares them with the code,
+and the build fails when they disagree. So a member made public by accident, or removed, stops
+the build, and every change to the public API shows up in a pull request as a change to these
+files. Add new API to `Unshipped`. A release moves those lines into `Shipped`.
 
 ## Benchmarks
 
