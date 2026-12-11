@@ -52,7 +52,7 @@ internal static class SshKeyParser
                 {
                     // The key go-age would read, refused: no later line is tried. Callers see a
                     // plain FormatException, as from any other line.
-                    throw KeyText.RefusedSshPublicKey(authorizedKeys, new FormatException(ex.Message, ex.InnerException));
+                    throw KeyText.RefusedSshPublicKey(authorizedKeys, new FormatException(ex.Message));
                 }
                 catch (FormatException ex) when (ReferenceEquals(candidate, line))
                 {
@@ -95,11 +95,10 @@ internal static class SshKeyParser
     }
 
     /// <summary>
-    /// The line holds a key (its type field names the type its key data starts with), but the
-    /// key is refused: of a type AgeSharp does not read, or invalid. go-age reads such a line as
+    /// The line holds a well-formed key of a type age does not read. go-age reads such a line as
     /// the key and then refuses it, so the search ends there rather than at a later line.
     /// </summary>
-    private sealed class KeyLineRefusedException(string message, Exception? inner = null) : FormatException(message, inner);
+    private sealed class KeyLineRefusedException(string message) : FormatException(message);
 
     // One "type key [comment]" line: the key type, then the base64 key, then anything.
     private static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParseKeyLine(string line)
@@ -120,21 +119,32 @@ internal static class SshKeyParser
             throw new FormatException("invalid base64 in authorized_keys line", ex);
         }
 
-        var holdsAKey = KeyTypeOfWireBytesOrNull(wireBytes) == keyType;
-
+        // A key of a type age does not read: go-age reads the line as the key, if x/crypto can,
+        // and then refuses it, so the search ends. A malformed key passes to the next line.
         if (keyType != "ssh-ed25519" && keyType != "ssh-rsa")
         {
             var message = $"unsupported SSH key type: {UntrustedText.Quote(keyType)}";
-            throw holdsAKey ? new KeyLineRefusedException(message) : new FormatException(message);
+            throw IsWellFormedKeyOfType(wireBytes, keyType) ? new KeyLineRefusedException(message) : new FormatException(message);
         }
+
+        return ParseKeyData(keyType, wireBytes);
+    }
+
+    // Whether the key data is a key BouncyCastle reads (RSA, DSA, ECDSA, Ed25519), of the type
+    // the line names. x/crypto reads some more (security keys), which then count as malformed.
+    private static bool IsWellFormedKeyOfType(byte[] wireBytes, string keyType)
+    {
+        if (KeyTypeOfWireBytesOrNull(wireBytes) != keyType)
+            return false;
 
         try
         {
-            return ParseKeyData(keyType, wireBytes);
+            OpenSshPublicKeyUtilities.ParsePublicKey(wireBytes);
+            return true;
         }
-        catch (FormatException ex) when (holdsAKey)
+        catch (Exception)
         {
-            throw new KeyLineRefusedException(ex.Message, ex);
+            return false;
         }
     }
 

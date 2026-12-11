@@ -106,6 +106,43 @@ public class GoAgeParsingTests
         yield return ("broken ssh-ed25519 key with an age-plugin comment", "ssh-ed25519 AAAAbroken me@age-plugin-host");
         yield return ("unmatched quote in options", $"command=\"x {keys["ssh-ed25519-public"]}");
         yield return ("private key after a public key line", $"{keys["ssh-ed25519-public"]}\n{keys["ssh-ed25519-private"]}");
+
+        // Keys that are refused, alone and before a good key: whether the refusal ends the
+        // search or the next line is read is go-age's to say.
+        var good = keys["ssh-ed25519-public"];
+        var ed25519Wire = Convert.FromBase64String(good.Split(' ')[1]);
+        var modulus2048 = SshKeys.NoSmallFactors(2048).ToByteArray();
+        (string Name, string Line)[] refused =
+        [
+            ("truncated ssh-ed25519 key", $"ssh-ed25519 {Convert.ToBase64String(ed25519Wire[..^10])}"),
+            ("ssh-rsa key with an even exponent", RsaLine(65538, modulus2048)),
+            ("ssh-rsa key with an exponent over 24 bits", RsaLine((1 << 24) + 1, modulus2048)),
+            ("ssh-rsa key of 16385 bits", RsaLine(65537, SshKeys.NoSmallFactors(16385).ToByteArray())),
+            ("ssh-rsa key of 1024 bits", RsaLine(65537, SshKeys.NoSmallFactors(1024).ToByteArray())),
+            ("ssh-dss stub", "ssh-dss AAAAB3NzaC1kc3MAAAAA"),
+            ("ssh-rsa type over ssh-ed25519 key data", $"ssh-rsa {good.Split(' ')[1]}"),
+        ];
+
+        foreach (var (name, line) in refused)
+        {
+            yield return (name, line);
+            yield return ($"{name}, then ssh-ed25519 key", $"{line}\n{good}");
+        }
+    }
+
+    private static string RsaLine(long exponent, byte[] modulus)
+    {
+        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(new System.Numerics.BigInteger(exponent).ToByteArray(isBigEndian: true)), .. Field(modulus)];
+        return $"ssh-rsa {Convert.ToBase64String(wire)}";
+    }
+
+    // An SSH wire field: its length, big-endian, then its bytes.
+    private static byte[] Field(byte[] value)
+    {
+        var field = new byte[4 + value.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(field, (uint)value.Length);
+        value.CopyTo(field, 4);
+        return field;
     }
 
     private static readonly string[] Junk = ["", " ", "#", "\n", "hello", "age1", "age1pq1", "age1tag1", "ssh-ed25519", "-----BEGIN", "AGE-SECRET-KEY-1", "AGE-PLUGIN-"];

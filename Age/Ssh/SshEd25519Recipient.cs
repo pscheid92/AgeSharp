@@ -32,8 +32,13 @@ public sealed class SshEd25519Recipient : IRecipient
     /// <summary>The key as an <c>authorized_keys</c> line, without a comment, which <see cref="Parse"/> reads back.</summary>
     public override string ToString() => $"ssh-ed25519 {Convert.ToBase64String(_sshWireBytes)}";
 
-    /// <summary>Parses an <c>ssh-ed25519 AAAA…</c> public key line.</summary>
-    /// <exception cref="FormatException">The line is not a valid ssh-ed25519 public key.</exception>
+    /// <summary>Parses an <c>ssh-ed25519 AAAA…</c> public key, as in an authorized_keys or <c>.pub</c> file.</summary>
+    /// <remarks>
+    /// Read as go-age reads it: blank and <c>#</c> comment lines before the key are passed over,
+    /// the line may start with an options field, the key's comment may say anything, and lines
+    /// after the key are ignored.
+    /// </remarks>
+    /// <exception cref="FormatException">The text holds no valid ssh-ed25519 public key.</exception>
     public static SshEd25519Recipient Parse(string authorizedKeysLine)
     {
         ArgumentNullException.ThrowIfNull(authorizedKeysLine);

@@ -75,7 +75,7 @@ public static class SshIdentity
     /// <see cref="Parse(string, Func{char[]})"/>, and must match the public key.
     /// </summary>
     /// <param name="pemText">The private key file.</param>
-    /// <param name="publicKey">The public key file's text: an authorized_keys line.</param>
+    /// <param name="publicKey">The public key file's text, read as <see cref="SshRsaRecipient.Parse"/> reads it.</param>
     /// <param name="passphrase">Asked for the passphrase when a file is for a protected key.</param>
     /// <exception cref="FormatException">
     /// The private or public key is malformed or of another type, the public key does not
