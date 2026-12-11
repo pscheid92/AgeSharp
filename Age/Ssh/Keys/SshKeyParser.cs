@@ -17,30 +17,129 @@ internal static class SshKeyParser
     // age spec: SSH stanza tags use the first 4 bytes of SHA-256(publicKeyWireBytes)
     private const int FingerprintLength = 4;
     /// <summary>
-    /// Parses an SSH public key from an authorized_keys line.
-    /// Returns (keyType, wireBytes, publicKeyParameter).
-    /// wireBytes is the raw SSH wire format bytes (the base64-decoded middle section).
+    /// Parses an SSH public key from authorized_keys text, as x/crypto's
+    /// <c>ssh.ParseAuthorizedKey</c> reads it for go-age: blank lines and <c>#</c> comment lines
+    /// are passed over, a line may start with an options field, and the first line that holds a
+    /// key is read; lines after it are ignored. Returns (keyType, wireBytes, publicKeyParameter);
+    /// wireBytes is the raw SSH wire format bytes (the base64-decoded key field).
     /// </summary>
-    public static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParsePublicKey(string authorizedKeysLine)
+    /// <exception cref="FormatException">
+    /// No line holds a key: the error of the last line tried, unless the text holds a secret key,
+    /// which the error then does not repeat (see <see cref="KeyText.RefusedSshPublicKey"/>).
+    /// </exception>
+    public static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParsePublicKey(string authorizedKeys)
     {
-        var parts = authorizedKeysLine.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2)
-            throw new FormatException("invalid authorized_keys line: expected at least 2 fields");
+        FormatException? lastError = null;
 
-        var keyType = parts[0];
-        if (keyType != "ssh-ed25519" && keyType != "ssh-rsa")
-            throw new FormatException($"unsupported SSH key type: {UntrustedText.Quote(keyType)}");
+        foreach (var raw in authorizedKeys.Split('\n'))
+        {
+            var carriageReturn = raw.IndexOf('\r');
+            var line = (carriageReturn < 0 ? raw : raw[..carriageReturn]).Trim();
+            if (line.Length == 0 || line[0] == '#')
+                continue;
+
+            // The line as it is, then without a leading options field: the first that reads.
+            foreach (var candidate in new[] { line, WithoutOptions(line) })
+            {
+                if (candidate is null || candidate.IndexOfAny(FieldSeparators) < 0)
+                    continue;
+
+                try
+                {
+                    return ParseKeyLine(candidate);
+                }
+                catch (KeyLineRefusedException ex)
+                {
+                    // The key go-age would read, refused: no later line is tried. Callers see a
+                    // plain FormatException, as from any other line.
+                    throw KeyText.RefusedSshPublicKey(authorizedKeys, new FormatException(ex.Message, ex.InnerException));
+                }
+                catch (FormatException ex) when (ReferenceEquals(candidate, line))
+                {
+                    // The line as written says best what is wrong with it.
+                    lastError = ex;
+                }
+                catch (FormatException)
+                {
+                    // Read without options it is no key either; the error above stands.
+                }
+            }
+        }
+
+        throw KeyText.RefusedSshPublicKey(authorizedKeys,
+            lastError ?? new FormatException("invalid authorized_keys line: expected a key type and a key"));
+    }
+
+    private static readonly char[] FieldSeparators = [' ', '\t'];
+
+    // The line after its options field (as ssh.ParseAuthorizedKey finds it: up to the first
+    // space or tab outside double quotes), or null when there is nothing after it.
+    private static string? WithoutOptions(string line)
+    {
+        var inQuote = false;
+        var i = 0;
+
+        for (; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (!inQuote && c is ' ' or '\t')
+                break;
+            if (c == '"' && (i == 0 || line[i - 1] != '\\'))
+                inQuote = !inQuote;
+        }
+
+        while (i < line.Length && line[i] is ' ' or '\t')
+            i++;
+
+        return i == line.Length ? null : line[i..];
+    }
+
+    /// <summary>
+    /// The line holds a key (its type field names the type its key data starts with), but the
+    /// key is refused: of a type AgeSharp does not read, or invalid. go-age reads such a line as
+    /// the key and then refuses it, so the search ends there rather than at a later line.
+    /// </summary>
+    private sealed class KeyLineRefusedException(string message, Exception? inner = null) : FormatException(message, inner);
+
+    // One "type key [comment]" line: the key type, then the base64 key, then anything.
+    private static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParseKeyLine(string line)
+    {
+        var typeEnd = line.IndexOfAny(FieldSeparators);
+        var keyType = line[..typeEnd];
+        var rest = line[typeEnd..].TrimStart(FieldSeparators);
+        var keyEnd = rest.IndexOfAny(FieldSeparators);
+        var keyField = keyEnd < 0 ? rest : rest[..keyEnd];
 
         byte[] wireBytes;
         try
         {
-            wireBytes = Convert.FromBase64String(parts[1]);
+            wireBytes = Convert.FromBase64String(keyField);
         }
         catch (FormatException ex)
         {
             throw new FormatException("invalid base64 in authorized_keys line", ex);
         }
 
+        var holdsAKey = KeyTypeOfWireBytesOrNull(wireBytes) == keyType;
+
+        if (keyType != "ssh-ed25519" && keyType != "ssh-rsa")
+        {
+            var message = $"unsupported SSH key type: {UntrustedText.Quote(keyType)}";
+            throw holdsAKey ? new KeyLineRefusedException(message) : new FormatException(message);
+        }
+
+        try
+        {
+            return ParseKeyData(keyType, wireBytes);
+        }
+        catch (FormatException ex) when (holdsAKey)
+        {
+            throw new KeyLineRefusedException(ex.Message, ex);
+        }
+    }
+
+    private static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParseKeyData(string keyType, byte[] wireBytes)
+    {
         AsymmetricKeyParameter publicKey;
 
         try
@@ -68,12 +167,29 @@ internal static class SshKeyParser
     }
 
     /// <summary>
+    /// Whether the text has a PEM block where Go's <c>pem.Decode</c>, which go-age reads key
+    /// files with, looks for one: a <c>-----BEGIN</c> line at the start of the text or of a
+    /// line. Lines before it are passed over; a <c>-----BEGIN</c> after spaces is no block.
+    /// </summary>
+    public static bool HasPemBlock(string text) =>
+        text.StartsWith("-----BEGIN", StringComparison.Ordinal) || text.Contains("\n-----BEGIN", StringComparison.Ordinal);
+
+    /// <exception cref="FormatException">The text has no PEM block (see <see cref="HasPemBlock"/>).</exception>
+    public static void RequirePemBlock(string pemText)
+    {
+        if (!HasPemBlock(pemText))
+            throw new FormatException("no PEM block: a key file's -----BEGIN line must start at the beginning of a line");
+    }
+
+    /// <summary>
     /// Parses an SSH private key from PEM text.
     /// Returns (keyType, publicWireBytes, privateKeyParameter).
     /// Supports OpenSSH format (-----BEGIN OPENSSH PRIVATE KEY-----) and PKCS#8/PKCS#1.
     /// </summary>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) ParsePrivateKey(string pemText)
     {
+        RequirePemBlock(pemText);
+
         if (pemText.Contains("BEGIN OPENSSH PRIVATE KEY"))
         {
             var blob = ReadOpenSshBlob(pemText);
@@ -123,6 +239,8 @@ internal static class SshKeyParser
     /// <exception cref="FormatException">The key is in OpenSSH format and malformed.</exception>
     public static ProtectedOpenSshKey? ParseProtectedKey(string pemText)
     {
+        RequirePemBlock(pemText);
+
         // Only OpenSSH's own format stores its public key in the clear. The legacy PEM
         // encryption does not, and is read with the public key from the caller
         // (LegacyPemSshKey); ParsePrivateKey says so.
@@ -166,6 +284,15 @@ internal static class SshKeyParser
         }
 
         return Describe(privateKey, openSshFormat: true);
+    }
+
+    // The type named inside a key's wire bytes, or null when they do not start with one.
+    private static string? KeyTypeOfWireBytesOrNull(byte[] wireBytes)
+    {
+        if (wireBytes.Length < 4 || BinaryPrimitives.ReadUInt32BigEndian(wireBytes) > (uint)wireBytes.Length - 4)
+            return null;
+
+        return System.Text.Encoding.ASCII.GetString(wireBytes, 4, (int)BinaryPrimitives.ReadUInt32BigEndian(wireBytes));
     }
 
     /// <summary>The key type named at the start of a public key in SSH wire format.</summary>

@@ -99,16 +99,15 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
         ParseFile(text, line => ParseKnown(line, plugins));
 
     /// <summary>
-    /// Parses a recipients file whose recipients must all be post-quantum: <c>age1pq1…</c>
-    /// (<see cref="MlKem768X25519Recipient"/>) and <c>age1tagpq1…</c>
-    /// (<see cref="MlKem768P256TagRecipient"/>). The file's syntax is <see cref="Parse"/>'s.
+    /// Parses a recipients file whose recipients must all be post-quantum <c>age1pq1…</c> keys
+    /// (<see cref="MlKem768X25519Recipient"/>). The file's syntax is <see cref="Parse"/>'s.
     /// </summary>
     /// <remarks>
     /// As go-age's <c>ParsePostQuantumRecipients</c> (since v1.4.0), for a file that a quantum
     /// computer must not be able to open: a classical recipient in it is refused when the file is
-    /// read, not when encrypting. Plugin recipients are refused too, as their parser says nothing
-    /// of what they will wrap with; build a set of those with the constructor, where their labels
-    /// are checked when encrypting.
+    /// read, not when encrypting. Like go-age's, it reads no other type: a tagged post-quantum
+    /// <c>age1tagpq1…</c> recipient, or a plugin recipient, is refused too. Build a set with those
+    /// with <see cref="Parse"/> or the constructor, where labels are checked when encrypting.
     /// </remarks>
     /// <param name="text">The file's contents.</param>
     /// <exception cref="FormatException">
@@ -122,7 +121,10 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
         ParseKnown(line, plugins: null) switch
         {
             null => null,
-            var recipient and (MlKem768X25519Recipient or MlKem768P256TagRecipient) => recipient,
+            MlKem768X25519Recipient recipient => recipient,
+            MlKem768P256TagRecipient => throw new FormatException(
+                "only age1pq1 recipients are read here, as go-age's ParsePostQuantumRecipients reads them; " +
+                "read a file with age1tagpq1 recipients with Recipients.Parse"),
             _ => throw new FormatException("recipient is not post-quantum"),
         };
 

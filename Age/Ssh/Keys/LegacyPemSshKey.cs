@@ -67,6 +67,8 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
     /// </exception>
     public static LegacyPemSshKey Parse(string pemText, byte[] publicKey)
     {
+        SshKeyParser.RequirePemBlock(pemText);
+
         PemObject pem;
 
         try
