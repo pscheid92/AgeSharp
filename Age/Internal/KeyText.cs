@@ -46,6 +46,28 @@ internal static class KeyText
             throw new FormatException(why);
     }
 
+    /// <summary>
+    /// Refuses, in words that say so and without repeating it, an identity or a private key given
+    /// to an SSH recipient parser. Only the key type and the key are looked at: the comment after
+    /// them is free text (<c>me@age-plugin-host</c> is a comment), and go-age reads the first key
+    /// and ignores any lines after it. Comment lines before the key, as an identity file starts
+    /// with, are passed over.
+    /// </summary>
+    /// <exception cref="FormatException">The text starts with an identity or a private key.</exception>
+    public static void RefuseASecretKeyForAnSshRecipient(string authorizedKeysLine)
+    {
+        if (HoldsASecretKey(KeyFields(authorizedKeysLine)))
+            throw new FormatException(IdentityGivenAsARecipient);
+    }
+
+    // The key type and the key: the first two fields of the first line that is neither blank nor
+    // a comment, the line go-age reads the key from.
+    private static string KeyFields(string s)
+    {
+        var line = s.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.StartsWith('#')) ?? "";
+        return string.Join(' ', line.Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries).Take(2));
+    }
+
     /// <summary>What an identity parser says when the text is not an identity it reads, and why.</summary>
     public static string NotAnIdentity(string s) =>
         APublicKey(s) is var why && why.Length > 0 ? why

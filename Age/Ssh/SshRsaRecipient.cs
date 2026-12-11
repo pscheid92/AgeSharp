@@ -39,7 +39,7 @@ public sealed class SshRsaRecipient : IRecipient
     public static SshRsaRecipient Parse(string authorizedKeysLine)
     {
         ArgumentNullException.ThrowIfNull(authorizedKeysLine);
-        KeyText.RefuseWhatIsNotARecipient(authorizedKeysLine);
+        KeyText.RefuseASecretKeyForAnSshRecipient(authorizedKeysLine);
 
         var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
 

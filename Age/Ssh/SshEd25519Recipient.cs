@@ -37,7 +37,7 @@ public sealed class SshEd25519Recipient : IRecipient
     public static SshEd25519Recipient Parse(string authorizedKeysLine)
     {
         ArgumentNullException.ThrowIfNull(authorizedKeysLine);
-        KeyText.RefuseWhatIsNotARecipient(authorizedKeysLine);
+        KeyText.RefuseASecretKeyForAnSshRecipient(authorizedKeysLine);
 
         var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
 
