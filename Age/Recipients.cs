@@ -174,7 +174,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
         // The argument is named, being the caller's own, unless it is a secret key given in the
         // wrong place: that would put the key in a log.
         return ParseKnown(s, plugins) ?? throw new FormatException(
-            $"unrecognized recipient: {(KeyText.NotARecipient(s) is { Length: > 0 } why ? why : s)}");
+            $"unrecognized recipient: {(KeyText.NotARecipient(s) is var why && why.Length > 0 ? why : s)}");
     }
 
     // The recipient, or null when the text is of no known type. Null rather than an exception,

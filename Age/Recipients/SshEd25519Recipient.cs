@@ -40,9 +40,8 @@ public sealed class SshEd25519Recipient : IRecipient
         var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
 
         if (keyType != "ssh-ed25519")
-            throw new FormatException(keyType is "ssh-ed25519" or "ssh-rsa"
-                ? $"expected ssh-ed25519, got {keyType}: SshRsaRecipient.Parse reads it, and Recipients.ParseOne reads every type"
-                : $"expected ssh-ed25519, got {keyType}");
+            // ParsePublicKey reads ssh-ed25519 and ssh-rsa keys only, so the other is the one.
+            throw new FormatException($"expected ssh-ed25519, got {keyType}: SshRsaRecipient.Parse reads it, and Recipients.ParseOne reads every type");
 
         return From(wireBytes, (Ed25519PublicKeyParameters)pubKey);
     }

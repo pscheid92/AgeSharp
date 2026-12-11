@@ -39,13 +39,14 @@ internal static class KeyText
     /// <exception cref="FormatException">The text is an identity, a private key, or a file.</exception>
     public static void RefuseWhatIsNotARecipient(string s)
     {
-        if (NotARecipient(s) is { Length: > 0 } why)
+        var why = NotARecipient(s);
+        if (why.Length > 0)
             throw new FormatException(why);
     }
 
     /// <summary>What an identity parser says when the text is not an identity it reads, and why.</summary>
     public static string NotAnIdentity(string s) =>
-        APublicKey(s) is { Length: > 0 } why ? why
+        APublicKey(s) is var why && why.Length > 0 ? why
         : IsAFile(s) ? "this is an identity file (comments or several lines), not one identity; read it with Identities.Parse"
         : "";
 
@@ -56,7 +57,8 @@ internal static class KeyText
     /// <exception cref="FormatException">The text is an age recipient or an SSH public key.</exception>
     public static void RefuseAPublicKey(string pemText)
     {
-        if (APublicKey(pemText) is { Length: > 0 } why)
+        var why = APublicKey(pemText);
+        if (why.Length > 0)
             throw new FormatException(why);
     }
 
@@ -76,7 +78,8 @@ internal static class KeyText
     /// <exception cref="FormatException">The text is a recipient, an SSH public key, or a file.</exception>
     public static void RefuseWhatIsNotAnIdentity(string s)
     {
-        if (NotAnIdentity(s) is { Length: > 0 } why)
+        var why = NotAnIdentity(s);
+        if (why.Length > 0)
             throw new FormatException(why);
     }
 
