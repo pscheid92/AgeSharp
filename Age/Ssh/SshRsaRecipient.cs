@@ -41,11 +41,11 @@ public sealed class SshRsaRecipient : IRecipient
     /// after the key are ignored.
     /// </remarks>
     /// <exception cref="FormatException">The text holds no valid ssh-rsa public key.</exception>
-    public static SshRsaRecipient Parse(string authorizedKeysLine)
+    public static SshRsaRecipient Parse(string authorizedKeys)
     {
-        ArgumentNullException.ThrowIfNull(authorizedKeysLine);
+        ArgumentNullException.ThrowIfNull(authorizedKeys);
 
-        var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
+        var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeys);
 
         if (keyType != "ssh-rsa")
             // ParsePublicKey reads ssh-ed25519 and ssh-rsa keys only, so the other is the one.

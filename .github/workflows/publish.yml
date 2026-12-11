@@ -5,18 +5,11 @@ on:
     tags: ["v*"]
 
 jobs:
+  # The same tests as every pull request, on every OS and with go-age, rage and the parsing
+  # oracle installed: a plain `dotnet test` here would skip the interop tests without failing.
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Test
-        run: dotnet test -c Release
+    uses: ./.github/workflows/test.yml
+    secrets: inherit
 
   publish:
     needs: test
@@ -27,6 +20,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -37,13 +32,33 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
+      # A release is cut from main only: a tag on another branch publishes nothing.
+      - name: Check the tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      # The release notes are the version's section of CHANGELOG.md ("## 1.0.0-rc.1 — date"),
+      # which must exist before anything is packed or published.
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          awk -v heading="## $VERSION" '
+            index($0, heading) == 1 && (length($0) == length(heading) || substr($0, length(heading) + 1, 1) == " ") { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+
       - name: Pack NuGet
         run: dotnet pack Age/Age.csproj -c Release /p:Version=${{ steps.version.outputs.VERSION }} -o ./nupkg
 
       - name: Create GitHub release
         run: |
           gh release delete "$GITHUB_REF_NAME" --yes 2>/dev/null || true
-          gh release create "$GITHUB_REF_NAME" ./nupkg/*.nupkg --generate-notes ${{ contains(steps.version.outputs.VERSION, '-') && '--prerelease' || '' }}
+          gh release create "$GITHUB_REF_NAME" ./nupkg/*.nupkg ./nupkg/*.snupkg --notes-file release-notes.md ${{ contains(steps.version.outputs.VERSION, '-') && '--prerelease' || '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -53,5 +68,6 @@ jobs:
         with:
           user: pscheid92
 
+      # Pushing the .nupkg pushes its .snupkg beside it to NuGet's symbol server.
       - name: Push to NuGet
         run: dotnet nuget push ./nupkg/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate

@@ -17,6 +17,17 @@
     <PackageProjectUrl>https://github.com/pscheid92/AgeSharp</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>age;encryption;cryptography</PackageTags>
+
+    <!-- A symbols package (.snupkg) beside the package, for NuGet's symbol server, so that a
+         debugger steps into AgeSharp's source, which Source Link points at on GitHub. -->
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <!-- A build in CI is reproducible: its paths are normalised, so the same commit builds the
+       same assembly. Not locally, where it would break the debugger's paths. -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <!-- Test hook: `dotnet test -p:ForcePortableAead=true` builds the library with the managed

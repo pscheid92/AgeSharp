@@ -4,9 +4,11 @@
 
 | Version | Supported |
 |---------|-----------|
-| Latest  | Yes       |
+| 1.x, from 1.0.0-rc.1 | Yes: the latest release |
+| 0.2.0 previews | No |
 
-Only the latest release is actively supported with security fixes.
+Security fixes go into the latest 1.x release; upgrade to it to get them. The 0.2.0 previews
+have a different API and get no fixes.
 
 ## Reporting a Vulnerability
 
