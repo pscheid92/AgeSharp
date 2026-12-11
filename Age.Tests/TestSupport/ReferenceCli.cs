@@ -1,6 +1,6 @@
-using AgeSharp;
 using System.Diagnostics;
 using System.Text;
+using AgeSharp;
 
 namespace Age.Tests;
 

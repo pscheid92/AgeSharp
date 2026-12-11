@@ -1,3 +1,5 @@
+using AgeSharp.Crypto.Encodings;
+
 namespace Age.Fuzz;
 
 /// <summary>A Bech32 encoder of the fuzzer's own (BIP 173), so that mutated keys carry valid checksums.</summary>

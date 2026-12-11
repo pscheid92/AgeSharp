@@ -1,3 +1,6 @@
+using AgeSharp.Format.Armor;
+using AgeSharp.Format.Headers;
+
 namespace AgeSharp;
 
 /// <summary>

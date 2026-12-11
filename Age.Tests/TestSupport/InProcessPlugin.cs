@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Text;
 using AgeSharp;
+using AgeSharp.Plugins.Protocol;
 
 namespace Age.Tests;
 

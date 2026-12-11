@@ -1,5 +1,6 @@
 using AgeSharp;
-using AgeSharp.Crypto;
+using AgeSharp.Crypto.Aead;
+using AgeSharp.Streaming;
 
 namespace Age.Tests;
 
