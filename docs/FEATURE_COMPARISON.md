@@ -1,7 +1,8 @@
 # Feature comparison: AgeSharp vs Go (age) vs Rust (rage)
 
-Compared on 2026-11-21: AgeSharp `main`, after the API rebuild, [age](https://github.com/FiloSottile/age) v1.3.2
-and [rage](https://github.com/str4d/rage) 0.12.1, read from their source. The published
+Compared on 2026-12-11: AgeSharp `main`, [age](https://github.com/FiloSottile/age) v1.4.0
+and [rage](https://github.com/str4d/rage) 0.12.1, read from their source. The previous
+comparison, on 2026-11-21, was against age v1.3.2; the rows that v1.4.0 changed say so. The published
 AgeSharp package may lag `main`; check the release notes for what a given version carries.
 
 ## Recipient and identity types
@@ -14,8 +15,8 @@ AgeSharp package may lag `main`; check the release notes for what a given versio
 | SSH-RSA | ✅ | ✅ | ✅ | |
 | Passphrase-protected SSH keys | ✅ | ✅ | ✅ | Go reads OpenSSH keys protected with aes256-ctr or aes256-cbc, and legacy encrypted PEM (with the `.pub` file). rage reads more ciphers, refuses legacy PEM, and has no bcrypt round limit. AgeSharp reads OpenSSH keys with AES-CTR, AES-CBC, AES-GCM, ChaCha20-Poly1305 or 3DES, and like Go refuses more than 2048 bcrypt rounds. Like Go it reads legacy encrypted PEM ssh-rsa keys given the `.pub` file, with AES-CBC or 3DES but not single DES, which Go also reads |
 | ML-KEM-768-X25519 (`age1pq1…`) | ✅ | ❌ | ✅ | In rage this is an open draft PR |
-| Tagged P-256 (`age1tag1…`) | ✅ | ✅ | ✅ | Encryption only in all three; decryption is a plugin's job |
-| Tagged P-256 + ML-KEM-768 (`age1tagpq1…`) | ✅ | ✅ | ✅ | As above |
+| Tagged P-256 (`age1tag1…`) | ✅ | ✅ | ✅ | Encryption only in all three; decryption is a plugin's job. Since v1.4.0 go-age writes `p256tagv2` stanzas, and so does AgeSharp; rage 0.12.1 writes the earlier `p256tag` |
+| Tagged P-256 + ML-KEM-768 (`age1tagpq1…`) | ✅ | ✅ | ✅ | As above, with `mlkem768p256tagv2` against rage's `mlkem768p256tag` |
 | Plugin recipients and identities | ✅ | ✅ | ✅ | Client side of the `age-plugin-*` protocol |
 | Writing plugins | ✅ | ✅ | ✅ | Go's `plugin` package, rage's `age-plugin` crate, AgeSharp's `AgePlugin` (modelled on Go's) |
 
@@ -30,11 +31,12 @@ is BouncyCastle's and AgeSharp's own, so both also work in the browser.
 | Multi-recipient encryption | ✅ | ✅ | ✅ | |
 | ASCII armor | ✅ | ✅ | ✅ | |
 | Streaming, bounded memory | ✅ | ✅ | ✅ | 64 KiB chunks |
-| Security labels (prevent mixing) | ✅ | ✅ | ✅ | A set of labels per recipient, compared unordered, as in Go |
+| Security labels (prevent mixing) | ✅ | ✅ | ✅ | A set of labels per recipient, compared unordered, as in Go. Since v1.4.0 go-age's passphrase also declares `postquantum`, so it mixes with post-quantum recipients; AgeSharp's `Passphrase` does the same |
 | Encrypted identity files | — | ✅ | ✅ | Go's `EncryptedIdentity` is part of its `age` command, not its library. AgeSharp's `EncryptedIdentityFile` is decrypted only when first needed, as Go's is |
 | Recipients files | ✅ | ✅ | ✅ | |
-| Header limits (2 MiB, 1024 stanzas, 128 arguments) | ✅ | ❌ | ✅ | Introduced by Go v1.3.2; not in the spec. Adjustable in AgeSharp through `AgeDecryptOptions`, with go-age's values as defaults |
-| Armor line length bound | ❌ | ❌ | ✅ | 1 KiB |
+| Recipients files of post-quantum keys only | ✅ | ❌ | ✅ | go-age `ParsePostQuantumRecipients` (new in v1.4.0), AgeSharp `Recipients.ParsePostQuantum`; rage has no `age1pq1…` recipient |
+| Header limits (2 MiB, 1024 stanzas, 128 arguments) | ✅ | ❌ | ✅ | Introduced by Go v1.3.2; not in the spec. Adjustable in AgeSharp through `AgeDecryptOptions`, with go-age's values as defaults. Since v1.4.0 go-age also refuses to encrypt to more than 1024 stanzas, as AgeSharp does |
+| Armor line length bound | ✅ | ❌ | ✅ | How much of one armor line is read before it is refused. go-age 4 KiB since v1.4.0 (v1.3.2 read a whole line, then refused one over 64 columns); AgeSharp 1 KiB, adjustable (`MaxArmorLineBytes`); rage reads a line whole |
 | C2SP conformance vectors | ✅ | ✅ | ✅ | AgeSharp passes all 147 of the 2026-08-29 set |
 
 ## Library APIs

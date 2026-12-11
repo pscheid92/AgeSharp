@@ -1,6 +1,9 @@
 using System.Collections;
 using System.Security.Cryptography;
-using AgeSharp.Crypto;
+using AgeSharp.Format.Armor;
+using AgeSharp.Format.Headers;
+using AgeSharp.Internal;
+using AgeSharp.Streaming;
 
 namespace AgeSharp;
 
@@ -559,7 +562,7 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <summary>The payload key, from the file key and the payload nonce, once all of it was read.</summary>
     internal static PayloadKey DerivePayloadKey(FileKey fileKey, byte[] nonce, int nonceRead) =>
         nonceRead == nonce.Length
-            ? Crypto.PayloadKey.Derive(fileKey, nonce)
+            ? PayloadKey.Derive(fileKey, nonce)
             // A payload cut off in its nonce is a truncated payload, as one cut off in a chunk is.
             : throw new AgeAuthenticationException($"expected {nonce.Length}-byte payload nonce, got {nonceRead} bytes");
 

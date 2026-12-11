@@ -1,3 +1,5 @@
+using AgeSharp.Internal;
+
 namespace AgeSharp;
 
 /// <summary>

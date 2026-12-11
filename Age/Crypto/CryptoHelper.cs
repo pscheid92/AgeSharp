@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using AgeSharp.Crypto.Aead;
 using Org.BouncyCastle.Crypto.Agreement;
 using Org.BouncyCastle.Crypto.Digests;
 using Org.BouncyCastle.Crypto.Generators;

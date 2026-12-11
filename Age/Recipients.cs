@@ -1,6 +1,10 @@
 using System.Collections;
 using System.Security.Cryptography;
-using AgeSharp.Crypto;
+using AgeSharp.Format.Armor;
+using AgeSharp.Format.Headers;
+using AgeSharp.Internal;
+using AgeSharp.Ssh.Keys;
+using AgeSharp.Streaming;
 using Org.BouncyCastle.Crypto.Parameters;
 
 namespace AgeSharp;
