@@ -47,7 +47,8 @@ public class AgeFormatException : AgeException
 /// The input parsed, but a cryptographic check failed: the header MAC did not verify, a payload
 /// chunk failed authentication, or the chunks are not the sequence they were encrypted as
 /// (truncated, extended, reordered). The file was tampered with or damaged, or an identity
-/// recovered a file key that is not this file's.
+/// recovered a file key that is not this file's. A protected key's wrong passphrase is one too,
+/// as the derived <see cref="AgeIncorrectPassphraseException"/>.
 /// </summary>
 public class AgeAuthenticationException : AgeException
 {
@@ -56,6 +57,25 @@ public class AgeAuthenticationException : AgeException
 
     /// <summary>Creates the exception with a message and the underlying cause.</summary>
     public AgeAuthenticationException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>
+/// A protected key's passphrase is wrong: an SSH private key, or an identity file encrypted to a
+/// passphrase. Its decryption cannot tell a wrong passphrase from a damaged key, so it is an
+/// authentication failure, but one an app can answer by asking again.
+/// </summary>
+/// <remarks>
+/// A wrong passphrase for the file being decrypted is not this: as in go-age, a passphrase is one
+/// more identity to try, so it is a <see cref="NoIdentityMatchException"/>, whose
+/// <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says so.
+/// </remarks>
+public class AgeIncorrectPassphraseException : AgeAuthenticationException
+{
+    /// <summary>Creates the exception with a message.</summary>
+    public AgeIncorrectPassphraseException(string message) : base(message) { }
+
+    /// <summary>Creates the exception with a message and the underlying cause.</summary>
+    public AgeIncorrectPassphraseException(string message, Exception inner) : base(message, inner) { }
 }
 
 /// <summary>
@@ -84,6 +104,13 @@ public class NoIdentityMatchException : AgeException
 
     /// <summary>Why each identity did not match, in the order they were tried.</summary>
     public IReadOnlyList<IdentityMismatch> Mismatches { get; }
+
+    /// <summary>
+    /// The file is encrypted to a passphrase, and the passphrase tried is not it: a
+    /// <see cref="Passphrase"/> found the file's scrypt stanza and could not open it.
+    /// </summary>
+    public bool IsIncorrectPassphrase => Mismatches.Any(m =>
+        m.Reason == IdentityMismatchReason.NoStanzaForIt && m.StanzaType == "scrypt");
 
     private const int MostTypesShown = 8;
     private const int LongestTypeShown = 32;

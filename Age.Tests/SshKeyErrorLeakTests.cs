@@ -48,7 +48,7 @@ public class SshKeyErrorLeakTests
         using var identity = SshIdentity.Parse(Key("rsa_legacy_pem"), Key("rsa_plain.pub"), () => "hunter3".ToCharArray());
         var file = new Recipients(((IIdentityWithRecipient)identity).Recipient).Encrypt("x"u8);
 
-        var ex = Assert.Throws<AgeAuthenticationException>(() => new Identities(identity).Decrypt(file));
+        var ex = Assert.Throws<AgeIncorrectPassphraseException>(() => new Identities(identity).Decrypt(file));
 
         Assert.Null(ex.InnerException?.InnerException);
     }
