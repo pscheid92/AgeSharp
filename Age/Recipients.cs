@@ -206,11 +206,11 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     }
 
     /// <summary>An SSH recipient from an <c>authorized_keys</c> line, Ed25519 or RSA.</summary>
-    internal static IRecipient ParseSsh(string authorizedKeysLine)
+    internal static IRecipient ParseSsh(string authorizedKeys)
     {
         // Parsed once: building an RSA key validates its modulus, which costs seconds for a
         // large one. ParsePublicKey refuses every type but these two.
-        var (_, wireBytes, publicKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
+        var (_, wireBytes, publicKey) = SshKeyParser.ParsePublicKey(authorizedKeys);
 
         return publicKey is Ed25519PublicKeyParameters ed25519
             ? SshEd25519Recipient.From(wireBytes, ed25519)

@@ -25,3 +25,7 @@ AgeSharp.AgeIncorrectPassphraseException
 AgeSharp.AgeIncorrectPassphraseException.AgeIncorrectPassphraseException(string! message) -> void
 AgeSharp.AgeIncorrectPassphraseException.AgeIncorrectPassphraseException(string! message, System.Exception! inner) -> void
 AgeSharp.NoIdentityMatchException.IsIncorrectPassphrase.get -> bool
+*REMOVED*static AgeSharp.SshEd25519Recipient.Parse(string! authorizedKeysLine) -> AgeSharp.SshEd25519Recipient!
+*REMOVED*static AgeSharp.SshRsaRecipient.Parse(string! authorizedKeysLine) -> AgeSharp.SshRsaRecipient!
+static AgeSharp.SshEd25519Recipient.Parse(string! authorizedKeys) -> AgeSharp.SshEd25519Recipient!
+static AgeSharp.SshRsaRecipient.Parse(string! authorizedKeys) -> AgeSharp.SshRsaRecipient!
