@@ -51,7 +51,8 @@ public sealed class EncryptedIdentityFile : IIdentity
     /// The recipients of the identities in the file, for encrypting to keys you hold. Decrypts
     /// the file if it has not been, asking for the passphrase.
     /// </summary>
-    /// <exception cref="AgeAuthenticationException">The passphrase is wrong, or the file is not encrypted to a passphrase.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">The passphrase is wrong.</exception>
+    /// <exception cref="AgeAuthenticationException">The file is not encrypted to a passphrase.</exception>
     /// <exception cref="AgeFormatException">The decrypted file is not an identity file.</exception>
     /// <exception cref="AgeException">The passphrase was not given (the source returned null) or could not be obtained, or the passphrase source decrypted with this file itself.</exception>
     /// <exception cref="OperationCanceledException">The passphrase source threw it, to cancel.</exception>
@@ -66,7 +67,8 @@ public sealed class EncryptedIdentityFile : IIdentity
     /// Unwraps the file key with the identities in the file, decrypting it first if it has not
     /// been: false if none of them opens the stanza.
     /// </summary>
-    /// <exception cref="AgeAuthenticationException">The passphrase is wrong, or the file is not encrypted to a passphrase.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">The passphrase is wrong.</exception>
+    /// <exception cref="AgeAuthenticationException">The file is not encrypted to a passphrase.</exception>
     /// <exception cref="AgeFormatException">The decrypted file is not an identity file.</exception>
     /// <exception cref="AgeException">The passphrase was not given (the source returned null) or could not be obtained, or the passphrase source decrypted with this file itself.</exception>
     /// <exception cref="OperationCanceledException">The passphrase source threw it, to cancel.</exception>
@@ -136,7 +138,9 @@ public sealed class EncryptedIdentityFile : IIdentity
         {
             // Not a match for the file being decrypted, which would be the reader's conclusion
             // if this went through: this file could not be opened at all.
-            throw new AgeAuthenticationException("the identity file's passphrase is wrong, or it is not encrypted to a passphrase", ex);
+            throw ex.IsIncorrectPassphrase
+                ? new AgeIncorrectPassphraseException("the identity file's passphrase is wrong", ex)
+                : new AgeAuthenticationException("the identity file is not encrypted to a passphrase", ex);
         }
         finally
         {

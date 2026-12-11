@@ -190,7 +190,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// partway leaves what came before in <paramref name="plaintext"/>. To accept all or nothing,
     /// decrypt into a buffer or a temporary file.
     /// </remarks>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeFormatException">The header is malformed, or breaks a limit in <paramref name="options"/>; the armor is malformed, or armor is required and absent.</exception>
     /// <exception cref="AgeAuthenticationException">The header failed authentication; the payload is malformed, truncated, or failed authentication.</exception>
     public void Decrypt(Stream ciphertext, Stream plaintext, AgeDecryptOptions? options = null)
@@ -208,7 +209,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// convenience for small values.
     /// </summary>
     /// <remarks>Only the returned array holds the plaintext; the working copies are cleared.</remarks>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The file is malformed or failed authentication.</exception>
     public byte[] Decrypt(ReadOnlySpan<byte> ciphertext, AgeDecryptOptions? options = null)
     {
@@ -236,7 +238,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// plugin identity that is a synchronous exchange with the plugin's process, and an
     /// encrypted SSH key asks for its passphrase synchronously.
     /// </remarks>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The file is malformed or failed authentication.</exception>
     public async Task DecryptAsync(Stream ciphertext, Stream plaintext, AgeDecryptOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -272,7 +275,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// such a stream fails every later read, since where the next chunk starts is then unknown.
     /// </para>
     /// </remarks>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The header or armor is malformed, the header failed authentication, or (seekable) the final chunk did.</exception>
     public Stream DecryptReader(Stream ciphertext, AgeDecryptOptions? options = null) =>
         OpenReader(ciphertext, options, seekable: true);
@@ -326,7 +330,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     }
 
     /// <summary>The asynchronous <see cref="DecryptReader"/>: the header, and when seekable the final chunk, are read asynchronously too.</summary>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The header or armor is malformed, the header failed authentication, or (seekable) the final chunk did.</exception>
     public ValueTask<Stream> DecryptReaderAsync(Stream ciphertext, AgeDecryptOptions? options = null, CancellationToken cancellationToken = default) =>
         OpenReaderAsync(ciphertext, options, seekable: true, cancellationToken);
@@ -396,7 +401,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// A low-level operation most users do not need: see the remarks on <see cref="FileKey"/>.
     /// Dispose the key once it has been used.
     /// </remarks>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeAuthenticationException">The header failed authentication.</exception>
     /// <exception cref="AgeFormatException">A stanza an identity opens is malformed.</exception>
     public FileKey UnwrapFileKey(AgeHeader header)
@@ -439,7 +445,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <see cref="Recipients.EncryptDetached"/>.
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="options"/> requires armor, which a detached header never has.</exception>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The header or payload is malformed, or failed authentication.</exception>
     public void DecryptDetached(Stream header, Stream payload, Stream plaintext, AgeDecryptOptions? options = null)
     {
@@ -458,7 +465,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
 
     /// <summary>The asynchronous <see cref="DecryptDetached"/>.</summary>
     /// <exception cref="ArgumentException"><paramref name="options"/> requires armor, which a detached header never has.</exception>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The header or payload is malformed, or failed authentication.</exception>
     public async Task DecryptDetachedAsync(Stream header, Stream payload, Stream plaintext, AgeDecryptOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -517,7 +525,8 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// The file key, from the first identity in the trying order that opens a stanza, with the
     /// header's MAC verified under it.
     /// </summary>
-    /// <exception cref="NoIdentityMatchException">No identity opened any stanza.</exception>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeAuthenticationException">The header failed authentication.</exception>
     internal FileKey Unlock(Header header) => Unlock(header, _tryOrder);
 

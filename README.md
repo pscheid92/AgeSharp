@@ -520,7 +520,8 @@ Everything this library throws while reading or writing a file is an `AgeExcepti
 | Type | Means |
 | --- | --- |
 | `AgeFormatException` | The file does not parse: a malformed header, stanza or armor, or a parsing limit exceeded |
-| `AgeAuthenticationException` | A cryptographic check failed: the header MAC, a payload chunk, or a truncated or extended file, tampered with or damaged. Also a protected key's wrong passphrase, which its decryption cannot tell from damage |
+| `AgeAuthenticationException` | A cryptographic check failed: the header MAC, a payload chunk, or a truncated or extended file, tampered with or damaged |
+| `AgeIncorrectPassphraseException` | A protected key's passphrase is wrong. An `AgeAuthenticationException`, since a damaged key looks the same |
 | `NoIdentityMatchException` | None of the identities opened any of the file's stanzas |
 | `AgePluginException` | A plugin failed to start, misbehaved, or reported an error |
 | `AgeException` itself | A caller's mistake found only mid-way, such as recipients with different security labels, or more recipient stanzas than a header holds |
@@ -531,15 +532,22 @@ Parsing a key, recipient or identity from text throws `FormatException`, as .NET
 A wrong passphrase shows up in one of two ways, depending on what it protects:
 
 - **A file encrypted with a passphrase:** `NoIdentityMatchException`, as in go-age, since a
-  passphrase is one more identity to try. Its mismatch says `incorrect passphrase`.
+  passphrase is one more identity to try. Its `IsIncorrectPassphrase` is true.
 - **A protected key** (an SSH key, or an identity file encrypted with a passphrase):
-  `AgeAuthenticationException`. A prompt that returns null cancels with an `AgeException`.
+  `AgeIncorrectPassphraseException`. A prompt that returns null cancels with an `AgeException`.
 
 ```csharp
-catch (NoIdentityMatchException ex) when (ex.Mismatches.Any(m =>
-    m.StanzaType == "scrypt" && m.Reason == IdentityMismatchReason.NoStanzaForIt))
+try
 {
-    // the file's passphrase was wrong
+    plaintext = identities.Decrypt(ciphertext);
+}
+catch (NoIdentityMatchException ex) when (ex.IsIncorrectPassphrase)
+{
+    // the file's passphrase is wrong: ask again
+}
+catch (AgeIncorrectPassphraseException)
+{
+    // a key's passphrase is wrong: ask again
 }
 ```
 

@@ -40,7 +40,8 @@ itself:
 `AgePayloadException` are replaced by two:
 - `AgeFormatException` for input that is malformed.
 - `AgeAuthenticationException` for input that fails authentication: the header MAC, the
-  payload, or a wrong passphrase.
+  payload, or a protected key's wrong passphrase, which is the derived
+  `AgeIncorrectPassphraseException`.
 
 Both derive from `AgeException`, as does `AgePluginException`. `NoIdentityMatchException`
 now says why nothing matched: `StanzaTypes` lists the stanza types in the file, and
@@ -79,6 +80,10 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
   `age1pq1…` and `age1tagpq1…` lines only (#158).
 - **Labels for a passphrase:** `Passphrase.WrapWithLabels` declares a random label and
   `postquantum`, as go-age's scrypt recipient does (#158).
+- **Telling a wrong passphrase from damage:** a protected key's wrong passphrase is
+  `AgeIncorrectPassphraseException`, and a file's is a `NoIdentityMatchException` whose
+  `IsIncorrectPassphrase` is true, so an app can ask again instead of reporting a damaged
+  file.
 - **More SSH keys:** unprotected OpenSSH keys that BouncyCastle's reader refuses but
   OpenSSH and go-age read are now read, through SSH.NET (#108).
 
@@ -90,8 +95,9 @@ Compared with preview.7, for the parts of the API that carried over.
 - A payload cut off in its nonce is `AgeAuthenticationException`, as `Decrypt` documented
   (was `AgeFormatException`).
 - A wrong passphrase for an `EncryptedIdentityFile` or a protected SSH key is
-  `AgeAuthenticationException`. It was the base `AgeException`, so `catch (AgeException)`
-  still catches it.
+  `AgeIncorrectPassphraseException`, an `AgeAuthenticationException`. It was the base
+  `AgeException`, so `catch (AgeException)` still catches it. An `EncryptedIdentityFile` not
+  encrypted to a passphrase is still `AgeAuthenticationException`, and now says only that.
 - An `EncryptedIdentityFile` whose decrypted contents are not an identity file is
   `AgeFormatException` (was a raw `FormatException`).
 - A null argument to a `Parse` method or to `TryUnwrap` is an `ArgumentNullException`

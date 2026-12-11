@@ -21,3 +21,7 @@ static AgeSharp.Recipients.ParsePostQuantum(string! text) -> AgeSharp.Recipients
 static AgeSharp.SshIdentity.Parse(string! pemText) -> AgeSharp.IIdentityWithRecipient!
 static AgeSharp.SshIdentity.Parse(string! pemText, string! publicKey, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentityWithRecipient!
 static AgeSharp.SshIdentity.Parse(string! pemText, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentityWithRecipient!
+AgeSharp.AgeIncorrectPassphraseException
+AgeSharp.AgeIncorrectPassphraseException.AgeIncorrectPassphraseException(string! message) -> void
+AgeSharp.AgeIncorrectPassphraseException.AgeIncorrectPassphraseException(string! message, System.Exception! inner) -> void
+AgeSharp.NoIdentityMatchException.IsIncorrectPassphrase.get -> bool

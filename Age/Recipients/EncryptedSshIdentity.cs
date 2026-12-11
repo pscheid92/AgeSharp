@@ -82,7 +82,7 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     /// passphrase, for stanzas of other types or addressed to a different SSH key.
     /// </summary>
     /// <exception cref="AgeFormatException">The stanza is of this key's type but has no arguments, or is addressed to this key but is malformed.</exception>
-    /// <exception cref="AgeAuthenticationException">The passphrase is wrong (or the key's encrypted section is damaged, which OpenSSH cannot tell apart).</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">The passphrase is wrong (or the key's encrypted section is damaged, which OpenSSH cannot tell apart).</exception>
     /// <exception cref="AgeException">
     /// The key cannot be decrypted here (its cipher, KDF or round count, or a browser
     /// limitation; said before the passphrase is asked for), the passphrase was not given (the
@@ -178,7 +178,7 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
         }
         catch (CryptographicException ex)
         {
-            throw new AgeAuthenticationException("failed to decrypt the SSH key: incorrect passphrase", ex);
+            throw new AgeIncorrectPassphraseException("failed to decrypt the SSH key: incorrect passphrase", ex);
         }
         catch (FormatException ex)
         {
