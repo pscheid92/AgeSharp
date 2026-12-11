@@ -28,11 +28,12 @@ public sealed class X25519Recipient : IRecipient
     public static X25519Recipient Parse(string s)
     {
         ArgumentNullException.ThrowIfNull(s);
+        KeyText.RefuseWhatIsNotARecipient(s);
 
         var (hrp, data) = Bech32.Decode(s);
         
         if (hrp != Hrp)
-            throw new FormatException($"expected HRP '{Hrp}', got '{hrp}'");
+            throw KeyText.OfAnotherType(Hrp, hrp);
         
         if (data.Length != KeySize)
             throw new FormatException($"X25519 public key must be {KeySize} bytes, got {data.Length}");

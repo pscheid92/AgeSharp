@@ -202,7 +202,7 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         // Only the first read can come back empty: after a chunk that is not the last, the byte
         // held back from it starts the next read. Were one ever to, the tag check below refuses it.
         if (bytesRead == 0 && _counter == 0)
-            throw new AgeAuthenticationException("payload is empty (no chunks)");
+            throw StreamEncryption.EmptyPayload();
 
         var isFinal = bytesRead <= StreamEncryption.EncryptedChunkSize;
         var chunkLen = Math.Min(bytesRead, StreamEncryption.EncryptedChunkSize);

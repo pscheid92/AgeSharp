@@ -30,11 +30,12 @@ public sealed class MlKem768X25519Recipient : IRecipientWithLabels
     public static MlKem768X25519Recipient Parse(string s)
     {
         ArgumentNullException.ThrowIfNull(s);
+        KeyText.RefuseWhatIsNotARecipient(s);
 
         var (hrp, data) = Bech32.Decode(s);
 
         if (hrp != Hrp)
-            throw new FormatException($"expected HRP '{Hrp}', got '{hrp}'");
+            throw KeyText.OfAnotherType(Hrp, hrp);
 
         if (data.Length != XWing.PublicKeySize)
             throw new FormatException($"ML-KEM-768-X25519 public key must be {XWing.PublicKeySize} bytes, got {data.Length}");

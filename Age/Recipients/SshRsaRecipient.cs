@@ -39,11 +39,13 @@ public sealed class SshRsaRecipient : IRecipient
     public static SshRsaRecipient Parse(string authorizedKeysLine)
     {
         ArgumentNullException.ThrowIfNull(authorizedKeysLine);
+        KeyText.RefuseWhatIsNotARecipient(authorizedKeysLine);
 
         var (keyType, wireBytes, pubKey) = SshKeyParser.ParsePublicKey(authorizedKeysLine);
 
         if (keyType != "ssh-rsa")
-            throw new FormatException($"expected ssh-rsa, got {keyType}");
+            // ParsePublicKey reads ssh-ed25519 and ssh-rsa keys only, so the other is the one.
+            throw new FormatException($"expected ssh-rsa, got {keyType}: SshEd25519Recipient.Parse reads it, and Recipients.ParseOne reads every type");
 
         return From(wireBytes, (RsaKeyParameters)pubKey);
     }

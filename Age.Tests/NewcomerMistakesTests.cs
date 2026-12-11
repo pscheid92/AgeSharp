@@ -5,8 +5,9 @@ using Xunit;
 namespace Age.Tests;
 
 /// <summary>
-/// The mistakes a first-time user made in the API trial of 2026-12-08, each with an error that
-/// names it. The library refuses the same things as before; only the words are new.
+/// The mistakes first-time users made in the API trials of 2026-12-08 and 2026-12-11, each
+/// with an error that names it. The library refuses the same things as before; only the words
+/// are new.
 /// </summary>
 public class NewcomerMistakesTests
 {
@@ -161,5 +162,108 @@ public class NewcomerMistakesTests
             foreach (var identity in identities)
                 identity.Dispose();
         }
+    }
+
+    // The second trial: the typed parsers, given a key of another kind.
+    public static TheoryData<string, Func<string, object>, string> KeysOfAnotherKind()
+    {
+        var classic = X25519Identity.Generate();
+        var postQuantum = MlKem768X25519Identity.Generate();
+        var keygenFile = $"# created: 2026-12-11T10:00:00+01:00\n# public key: {postQuantum.Recipient}\n{postQuantum.ToSecretString()}\n";
+
+        return new()
+        {
+            { postQuantum.ToSecretString(), s => X25519Identity.Parse(s), "this is a post-quantum identity: MlKem768X25519Identity.Parse reads it" },
+            { classic.ToSecretString(), s => MlKem768X25519Identity.Parse(s), "this is an X25519 identity: X25519Identity.Parse reads it" },
+            { postQuantum.Recipient.ToString()!, s => X25519Recipient.Parse(s), "this is a post-quantum recipient: MlKem768X25519Recipient.Parse reads it" },
+            { classic.Recipient.ToString(), s => MlKem768X25519Recipient.Parse(s), "this is an X25519 recipient: X25519Recipient.Parse reads it" },
+            { new AgePlugin("example").EncodeRecipient([1, 2, 3]), s => X25519Recipient.Parse(s), "expected HRP 'age', got 'age1example'; Recipients.ParseOne reads every type" },
+            { keygenFile, s => X25519Identity.Parse(s), "this is an identity file (comments or several lines), not one identity; read it with Identities.Parse" },
+            { keygenFile, s => MlKem768X25519Identity.Parse(s), "this is an identity file (comments or several lines), not one identity; read it with Identities.Parse" },
+            { keygenFile, s => Identities.ParseOne(s), "unrecognized identity: this is an identity file" },
+            { classic.Recipient.ToString(), s => Identities.ParseOne(s), "unrecognized identity: this is a recipient (a public key), not an identity" },
+            { $"# mine\n{classic.Recipient}\n", s => Recipients.ParseOne(s), "unrecognized recipient: this is a recipients file (comments or several lines), not one recipient; read it with Recipients.Parse" },
+            { Fixture("ed25519_plain.pub"), s => SshRsaRecipient.Parse(s), "expected ssh-rsa, got ssh-ed25519: SshEd25519Recipient.Parse reads it" },
+            { Fixture("ed25519_plain.pub"), s => SshIdentity.Parse(s), "this is an SSH public key (an authorized_keys line), not a private key" },
+            { Fixture("ed25519_plain.pub"), s => Identities.ParseOne(s), "unrecognized identity: this is an SSH public key" },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(KeysOfAnotherKind))]
+    public void AKeyOfAnotherKind_IsNamed(string text, Func<string, object> parse, string message)
+    {
+        var ex = Assert.Throws<FormatException>(() => parse(text));
+
+        Assert.Contains(message, ex.Message, StringComparison.Ordinal);
+    }
+
+    // A secret key, alone or in a file, given to any recipient parser: named, never repeated.
+    public static TheoryData<Func<string, object>> RecipientParsers() =>
+    [
+        s => X25519Recipient.Parse(s),
+        s => MlKem768X25519Recipient.Parse(s),
+        s => P256TagRecipient.Parse(s),
+        s => MlKem768P256TagRecipient.Parse(s),
+        s => SshEd25519Recipient.Parse(s),
+        s => SshRsaRecipient.Parse(s),
+        s => Recipients.ParseOne(s),
+    ];
+
+    [Theory]
+    [MemberData(nameof(RecipientParsers))]
+    public void ASecretKeyGivenToARecipientParser_IsNamed_NotRepeated(Func<string, object> parse)
+    {
+        using var identity = MlKem768X25519Identity.Generate();
+        var secret = identity.ToSecretString();
+
+        foreach (var text in new[] { secret, $"# created: today\n{secret}\n", Fixture("ed25519_plain") })
+        {
+            var ex = Assert.Throws<FormatException>(() => parse(text));
+
+            Assert.Contains("this is an identity (a secret key), not a recipient", ex.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(secret[20..40], ex.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(Fixture("ed25519_plain").Split('\n')[1], ex.Message, StringComparison.Ordinal);
+        }
+    }
+
+    // go-age: "unexpected intro". Another age version is still named as one.
+    [Theory]
+    [InlineData("hello world, this is not age\n", "not an age file: its first line is \"hello world, this is not age\", not \"age-encryption.org/v1\"")]
+    [InlineData("-----BEGIN PGP MESSAGE-----\nabc\n-----END PGP MESSAGE-----\n", "not an age file: its first line is \"-----BEGIN PGP MESSAGE-----\", not \"age-encryption.org/v1\"")]
+    [InlineData("age-encryption.org/v2\n--- AAAA\n", "unsupported version: \"age-encryption.org/v2\"")]
+    public void NotAnAgeFile_IsCalledThat(string input, string message)
+    {
+        using var identity = X25519Identity.Generate();
+
+        var ex = Assert.Throws<AgeFormatException>(() => new Identities(identity).Decrypt(Encoding.ASCII.GetBytes(input)));
+
+        Assert.Equal(message, ex.Message);
+    }
+
+    [Fact]
+    public void AnEncryptWriterNeverDisposed_LeavesAFileThatSaysSo()
+    {
+        using var identity = X25519Identity.Generate();
+        var file = new MemoryStream();
+        var writer = new Recipients(identity.Recipient).EncryptWriter(file);
+        writer.Write("x"u8);
+        writer.Flush();
+
+        var ex = Assert.Throws<AgeAuthenticationException>(() => new Identities(identity).Decrypt(file.ToArray()));
+
+        Assert.Contains("an encrypting writer finishes the file only when disposed", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADamagedChunk_SaysTheFileIsDamaged()
+    {
+        using var identity = X25519Identity.Generate();
+        var file = new Recipients(identity.Recipient).Encrypt("x"u8);
+        file[^1] ^= 1;
+
+        var ex = Assert.Throws<AgeAuthenticationException>(() => new Identities(identity).Decrypt(file));
+
+        Assert.Equal("payload chunk 0, the last, authentication failed: the file is damaged, tampered with, or cut short", ex.Message);
     }
 }

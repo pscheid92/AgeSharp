@@ -370,7 +370,7 @@ internal sealed class DecryptWriterStream(Stream destination, Identities identit
             StartPayload();
 
         if (_holdLength == 0 && _counter == 0)
-            throw new AgeAuthenticationException("payload is empty (no chunks)");
+            throw StreamEncryption.EmptyPayload();
 
         DecryptChunk(isFinal: true);
     }

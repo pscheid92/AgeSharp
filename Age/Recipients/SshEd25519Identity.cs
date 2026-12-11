@@ -47,6 +47,7 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
     public static SshEd25519Identity Parse(string pemText)
     {
         ArgumentNullException.ThrowIfNull(pemText);
+        KeyText.RefuseAPublicKey(pemText);
 
         var (keyType, publicWireBytes, privateKey) = SshKeyParser.ParsePrivateKey(pemText);
         return FromParsedKey(keyType, publicWireBytes, privateKey);

@@ -87,7 +87,7 @@ internal sealed class SeekableDecryptStream : Stream
     private void CheckLayout()
     {
         if (_payloadLength == 0)
-            throw new AgeAuthenticationException("payload is empty (no chunks)");
+            throw StreamEncryption.EmptyPayload();
 
         if (ChunkLength(_chunks - 1) < StreamEncryption.TagSize)
             throw new AgeAuthenticationException("chunk too small for authentication tag");

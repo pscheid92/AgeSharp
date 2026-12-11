@@ -33,11 +33,12 @@ public sealed class P256TagRecipient : IRecipient
     public static P256TagRecipient Parse(string s)
     {
         ArgumentNullException.ThrowIfNull(s);
+        KeyText.RefuseWhatIsNotARecipient(s);
 
         var (hrp, data) = Bech32.Decode(s);
 
         if (hrp != Hrp)
-            throw new FormatException($"expected HRP '{Hrp}', got '{hrp}'");
+            throw KeyText.OfAnotherType(Hrp, hrp);
 
         if (s != s.ToLowerInvariant())
             throw new FormatException("age recipient must be lowercase");

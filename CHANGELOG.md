@@ -119,6 +119,15 @@ Compared with preview.7, for the parts of the API that carried over.
   with its line ending says to trim it; `Identities.Parse` given an SSH key points to
   `SshIdentity.Parse`; empty input says a stream may need rewinding (it said
   "empty header"); seeking a decrypted stream that cannot seek says why.
+- Every key parser names a key of another kind: an identity given to a recipient parser
+  (without repeating it), a recipient or SSH public key given to an identity parser, a key
+  of another type (with the parser that reads it), and a whole recipients or identity file
+  given where one key is expected (with `Recipients.Parse` or `Identities.Parse`).
+- A file whose first line is not an age version line is "not an age file", as go-age's
+  "unexpected intro"; "unsupported version" is kept for `age-encryption.org/` lines.
+- A payload chunk that fails says the file is damaged, tampered with or cut short (it said
+  "(final=True)"), and a file that ends after its header says an encrypting writer finishes
+  the file only when disposed.
 - The SSH recipients' `ToString` gives the `authorized_keys` line without a comment, which
   `Parse` reads back (it gave the type name).
 - A protected SSH key that decrypts to something unusable says only that, with no text

@@ -28,6 +28,7 @@ public static class SshIdentity
     public static IIdentityWithRecipient Parse(string pemText)
     {
         ArgumentNullException.ThrowIfNull(pemText);
+        KeyText.RefuseAPublicKey(pemText);
 
         var (keyType, publicWireBytes, privateKey) = SshKeyParser.ParsePrivateKey(pemText);
 
@@ -55,6 +56,7 @@ public static class SshIdentity
     public static IIdentityWithRecipient Parse(string pemText, Func<char[]?> passphrase)
     {
         ArgumentNullException.ThrowIfNull(pemText);
+        KeyText.RefuseAPublicKey(pemText);
         ArgumentNullException.ThrowIfNull(passphrase);
 
         return SshKeyParser.ParseProtectedKey(pemText) is { } protectedKey
@@ -83,6 +85,7 @@ public static class SshIdentity
     public static IIdentityWithRecipient Parse(string pemText, string publicKey, Func<char[]?> passphrase)
     {
         ArgumentNullException.ThrowIfNull(pemText);
+        KeyText.RefuseAPublicKey(pemText);
         ArgumentNullException.ThrowIfNull(publicKey);
         ArgumentNullException.ThrowIfNull(passphrase);
 
