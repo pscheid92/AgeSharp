@@ -29,3 +29,6 @@ Thumbs.db
 ## Reference implementations, cloned locally to read while working.
 ## Nested git repos — tracking them would create broken gitlinks.
 /references/
+
+## A .NET SDK device id, written here when a process took the repository for its home folder.
+/Library/
