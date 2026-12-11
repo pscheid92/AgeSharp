@@ -32,3 +32,7 @@ Thumbs.db
 
 ## A .NET SDK device id, written here when a process took the repository for its home folder.
 /Library/
+
+## The go-age parsing oracle, when built in its own folder.
+/tools/go-age-oracle/go-age-oracle
+/tools/go-age-oracle/go-age-oracle.exe
