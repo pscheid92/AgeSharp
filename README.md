@@ -477,6 +477,7 @@ public class MyIdentity : IIdentity
         // Called for each stanza in the file's header. If the stanza is
         // yours, write the 16-byte file key into fileKey and return true;
         // otherwise return false.
+        return false;
     }
 }
 ```

@@ -29,7 +29,11 @@ internal sealed class Header
                 // would send people looking for a version problem that does not exist.
                 versionLine.TrimStart().StartsWith("-----BEGIN AGE ENCRYPTED FILE-----", StringComparison.Ordinal)
                     ? "input is ASCII-armored where a binary age header was expected; a detached header is never armored"
-                    : $"unsupported version: {UntrustedText.Quote(versionLine)}");
+                    // A version line of another age version names the version; anything else is
+                    // not an age file at all, as go-age says ("unexpected intro").
+                    : versionLine.StartsWith("age-encryption.org/", StringComparison.Ordinal)
+                        ? $"unsupported version: {UntrustedText.Quote(versionLine)}"
+                        : $"not an age file: its first line is {UntrustedText.Quote(versionLine)}, not \"{VersionLine}\"");
 
         while (true)
         {

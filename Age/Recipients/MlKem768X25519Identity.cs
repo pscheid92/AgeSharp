@@ -55,7 +55,7 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
     public static MlKem768X25519Identity Parse(string s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        IdentityText.RefuseARecipient(s);
+        KeyText.RefuseWhatIsNotAnIdentity(s);
 
         if (s != s.ToUpperInvariant())
             throw new FormatException("age secret key must be uppercase");
@@ -63,7 +63,7 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
         var (hrp, data) = Bech32.Decode(s);
 
         if (!string.Equals(hrp, Hrp, StringComparison.OrdinalIgnoreCase))
-            throw new FormatException($"expected HRP '{Hrp}', got '{hrp}'");
+            throw KeyText.OfAnotherType(Hrp, hrp);
 
         if (data.Length != SeedSize)
             throw new FormatException($"ML-KEM-768-X25519 seed must be {SeedSize} bytes, got {data.Length}");

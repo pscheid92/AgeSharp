@@ -75,7 +75,7 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
     public static X25519Identity Parse(string s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        IdentityText.RefuseARecipient(s);
+        KeyText.RefuseWhatIsNotAnIdentity(s);
 
         if (s != s.ToUpperInvariant())
             throw new FormatException("age secret key must be uppercase");
@@ -83,7 +83,7 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
         var (hrp, data) = Bech32.Decode(s);
 
         if (!string.Equals(hrp, Hrp, StringComparison.OrdinalIgnoreCase))
-            throw new FormatException($"expected HRP '{Hrp}', got '{hrp}'");
+            throw KeyText.OfAnotherType(Hrp, hrp);
 
         if (data.Length != KeySize)
             throw new FormatException($"X25519 secret key must be {KeySize} bytes, got {data.Length}");

@@ -30,8 +30,17 @@ internal static class StreamEncryption
         MakeNonce(counter, isFinal, nonce);
 
         if (!CryptoHelper.ChaChaDecrypt(cipher, nonce, ciphertext, plaintext))
-            throw new AgeAuthenticationException($"chunk {counter} authentication failed (final={isFinal})");
+            throw new AgeAuthenticationException(isFinal
+                ? $"payload chunk {counter}, the last, authentication failed: the file is damaged, tampered with, or cut short"
+                : $"payload chunk {counter} authentication failed: the file is damaged or tampered with");
     }
+
+    /// <summary>
+    /// The error for a file that ends with its header: no payload at all, not even the empty
+    /// final chunk an empty file has. A writer that was never disposed leaves one.
+    /// </summary>
+    internal static AgeAuthenticationException EmptyPayload() =>
+        new("payload is empty: the file ends after its header (an encrypting writer finishes the file only when disposed)");
 
     private static void MakeNonce(long counter, bool isFinal, Span<byte> nonce)
     {

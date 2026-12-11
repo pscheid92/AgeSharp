@@ -164,6 +164,9 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
             throw new FormatException($"invalid identity{Where(where)}: {ex.Message}", ex);
         }
 
+        if (KeyText.NotAnIdentity(line) is { Length: > 0 } why)
+            throw new FormatException($"unrecognized identity{Where(where)}: {why}");
+
         // An identity file holds age identities only, as go-age's ParseIdentities reads it.
         if (line.StartsWith("-----BEGIN", StringComparison.Ordinal))
             throw new FormatException(
