@@ -624,6 +624,8 @@ put these on `PATH`:
 - `rage` 0.12.1; on macOS, run it with `LANG=en_US.UTF-8`
 - go-age's test plugin for tagged recipients:
   `go install filippo.io/age/tag/internal/age-plugin-tagtest@v1.4.0`
+- the go-age parsing oracle, which `GoAgeParsingTests` compares AgeSharp's key parsers with:
+  `go install -C tools/go-age-oracle .`
 
 On macOS or Linux, a full run skips only the three Windows-only tests.
 
@@ -637,6 +639,7 @@ On macOS or Linux, a full run skips only the three Windows-only tests.
 | `Age.TestPlugin` | A plugin built on `AgePlugin`, which the plugin tests run as a process |
 | `Age.Fuzz` | A mutation fuzzer over the parsers and the plugin protocol |
 | `Age.Benchmarks` | BenchmarkDotNet benchmarks |
+| `tools/go-age-oracle` | A small Go program that asks go-age's library what it accepts, for `GoAgeParsingTests` |
 
 Inside `Age`, the public types sit at the top or in a folder named after the domain concept
 they serve. All of them are in the `AgeSharp` namespace. Internal code takes its folder's
