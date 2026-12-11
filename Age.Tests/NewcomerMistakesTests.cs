@@ -176,6 +176,8 @@ public class NewcomerMistakesTests
             { postQuantum.ToSecretString(), s => X25519Identity.Parse(s), "this is a post-quantum identity: MlKem768X25519Identity.Parse reads it" },
             { classic.ToSecretString(), s => MlKem768X25519Identity.Parse(s), "this is an X25519 identity: X25519Identity.Parse reads it" },
             { postQuantum.Recipient.ToString()!, s => X25519Recipient.Parse(s), "this is a post-quantum recipient: MlKem768X25519Recipient.Parse reads it" },
+            { classic.Recipient.ToString(), s => MlKem768X25519Recipient.Parse(s), "this is an X25519 recipient: X25519Recipient.Parse reads it" },
+            { new AgePlugin("example").EncodeRecipient([1, 2, 3]), s => X25519Recipient.Parse(s), "expected HRP 'age', got 'age1example'; Recipients.ParseOne reads every type" },
             { keygenFile, s => X25519Identity.Parse(s), "this is an identity file (comments or several lines), not one identity; read it with Identities.Parse" },
             { keygenFile, s => MlKem768X25519Identity.Parse(s), "this is an identity file (comments or several lines), not one identity; read it with Identities.Parse" },
             { keygenFile, s => Identities.ParseOne(s), "unrecognized identity: this is an identity file" },
