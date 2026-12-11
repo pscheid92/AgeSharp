@@ -77,7 +77,7 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
   - `Identities.UnwrapFileKey` and `FileKeyIdentity` extract a file key and decrypt with a
     known one, as go-age's `ExtractHeader` and `DecryptHeader` do (#121, #126).
 - **Recipients files of post-quantum keys only:** `Recipients.ParsePostQuantum` reads
-  `age1pq1…` and `age1tagpq1…` lines only (#158).
+  `age1pq1…` lines only, as go-age's `ParsePostQuantumRecipients` does (#158).
 - **Labels for a passphrase:** `Passphrase.WrapWithLabels` declares a random label and
   `postquantum`, as go-age's scrypt recipient does (#158).
 - **Telling a wrong passphrase from damage:** a protected key's wrong passphrase is
@@ -164,6 +164,13 @@ Compared with preview.7, for the parts of the API that carried over.
   field of the wrong length.
 - Encrypting to more than 1024 recipient stanzas is an `AgeException`, as go-age refuses
   it from v1.4.0 on. AgeSharp used to write such a file and then refuse to read it.
+- An SSH public key is read from authorized_keys text as go-age reads it (x/crypto's
+  `ssh.ParseAuthorizedKey`): blank and `#` comment lines before the key are passed over, a
+  line may start with an options field, fields may be separated by tabs, and lines after the
+  key are ignored. A key's comment can say anything.
+- An SSH private key's `-----BEGIN` line must start at the beginning of a line, as Go's
+  `pem.Decode` finds it: one after spaces or tabs is refused. Lines before it, such as the
+  public key, are passed over.
 
 **Tagged recipients**
 - `age1tag1…` and `age1tagpq1…` recipients write `p256tagv2` and `mlkem768p256tagv2`

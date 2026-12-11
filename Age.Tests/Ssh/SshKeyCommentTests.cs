@@ -113,4 +113,13 @@ public class SshKeyCommentTests
         Assert.StartsWith("this is an identity", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(secret[..20], ex.Message, StringComparison.Ordinal);
     }
+
+    // A broken key whose comment looks like a secret key is refused without quoting any of it.
+    [Fact]
+    public void ABrokenKeyWithASecretLookingComment_IsRefusedWithoutQuotingIt()
+    {
+        var ex = Assert.Throws<FormatException>(() => SshEd25519Recipient.Parse("ssh-ed25519 AAAAbroken AGE-SECRET-KEY-1SECRET"));
+
+        Assert.Equal("invalid authorized_keys text; it is not quoted, as it holds what looks like a secret key", ex.Message);
+    }
 }

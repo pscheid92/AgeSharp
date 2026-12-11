@@ -77,6 +77,7 @@ public class GoAgeParsingTests
         ("uppercase", k => k.ToUpperInvariant()),
         ("lowercase", k => k.ToLowerInvariant()),
         ("comment-line-before", k => "# a comment\n" + k),
+        ("junk-line-before", k => "some text\n" + k),
         ("comment-line-after", k => k + "\n# a comment"),
         ("twice-on-two-lines", k => k + "\n" + k),
         ("word-after", k => k + " comment"),
@@ -84,14 +85,73 @@ public class GoAgeParsingTests
         ("secret-key-after", k => k + " AGE-SECRET-KEY-backup"),
         ("begin-after", k => k + " -----BEGIN"),
         ("hash-after", k => k + " # comment"),
+        ("options-before", k => "restrict " + k),
+        ("quoted-options-before", k => "command=\"echo a b\",no-pty " + k),
+        ("escaped-quote-options-before", k => "command=\"echo \\\"a b\\\"\" " + k),
+        ("leading-quote-options-before", k => "\"a b\" " + k),
+        ("tab-separated", k => k.IndexOf(' ') is var i and >= 0 ? k[..i] + "\t" + k[(i + 1)..] : k),
     ];
+
+    // An ECDSA key, which go-age reads as a key and then refuses, and AgeSharp refuses.
+    private const string EcdsaPublicKey =
+        "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBAGNCr3jcNBqBbqdjMZgY4Cq2h3U57ZctLMjBMtLLPm9QcS0DeOlIQr3ENe1eaRbRPs1SKa1gNejlHyAla5fRIQ= test";
+
+    /// <summary>Inputs that mix keys, for the rules about which line is read.</summary>
+    private static IEnumerable<(string Name, string Input)> Mixed()
+    {
+        var keys = Keys();
+        yield return ("ecdsa key", EcdsaPublicKey);
+        yield return ("ecdsa key, then ssh-ed25519 key", $"{EcdsaPublicKey}\n{keys["ssh-ed25519-public"]}");
+        yield return ("age identity line, then ssh-ed25519 key", $"{X25519Identity} x\n{keys["ssh-ed25519-public"]}");
+        yield return ("broken ssh-ed25519 key with an age-plugin comment", "ssh-ed25519 AAAAbroken me@age-plugin-host");
+        yield return ("unmatched quote in options", $"command=\"x {keys["ssh-ed25519-public"]}");
+        yield return ("private key after a public key line", $"{keys["ssh-ed25519-public"]}\n{keys["ssh-ed25519-private"]}");
+
+        // Keys that are refused, alone and before a good key: whether the refusal ends the
+        // search or the next line is read is go-age's to say.
+        var good = keys["ssh-ed25519-public"];
+        var ed25519Wire = Convert.FromBase64String(good.Split(' ')[1]);
+        var modulus2048 = SshKeys.NoSmallFactors(2048).ToByteArray();
+        (string Name, string Line)[] refused =
+        [
+            ("truncated ssh-ed25519 key", $"ssh-ed25519 {Convert.ToBase64String(ed25519Wire[..^10])}"),
+            ("ssh-rsa key with an even exponent", RsaLine(65538, modulus2048)),
+            ("ssh-rsa key with an exponent over 24 bits", RsaLine((1 << 24) + 1, modulus2048)),
+            ("ssh-rsa key of 16385 bits", RsaLine(65537, SshKeys.NoSmallFactors(16385).ToByteArray())),
+            ("ssh-rsa key of 1024 bits", RsaLine(65537, SshKeys.NoSmallFactors(1024).ToByteArray())),
+            ("ssh-dss stub", "ssh-dss AAAAB3NzaC1kc3MAAAAA"),
+            ("ssh-rsa type over ssh-ed25519 key data", $"ssh-rsa {good.Split(' ')[1]}"),
+        ];
+
+        foreach (var (name, line) in refused)
+        {
+            yield return (name, line);
+            yield return ($"{name}, then ssh-ed25519 key", $"{line}\n{good}");
+        }
+    }
+
+    private static string RsaLine(long exponent, byte[] modulus)
+    {
+        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(new System.Numerics.BigInteger(exponent).ToByteArray(isBigEndian: true)), .. Field(modulus)];
+        return $"ssh-rsa {Convert.ToBase64String(wire)}";
+    }
+
+    // An SSH wire field: its length, big-endian, then its bytes.
+    private static byte[] Field(byte[] value)
+    {
+        var field = new byte[4 + value.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(field, (uint)value.Length);
+        value.CopyTo(field, 4);
+        return field;
+    }
 
     private static readonly string[] Junk = ["", " ", "#", "\n", "hello", "age1", "age1pq1", "age1tag1", "ssh-ed25519", "-----BEGIN", "AGE-SECRET-KEY-1", "AGE-PLUGIN-"];
 
     /// <summary>Every key in every shape, and the junk.</summary>
     private static IEnumerable<(string Name, string Input)> SingleInputs() =>
         Keys().SelectMany(key => Shapes.Select(shape => ($"{key.Key} {shape.Name}", shape.Shape(key.Value))))
-            .Concat(Junk.Select(j => ($"junk {JsonSerializer.Serialize(j)}", j)));
+            .Concat(Junk.Select(j => ($"junk {JsonSerializer.Serialize(j)}", j)))
+            .Concat(Mixed());
 
     /// <summary>Files of native keys, comments, blank lines and junk, for the file parsers.</summary>
     private static IEnumerable<(string Name, string Input)> NativeFiles(bool withTagPq = false)
@@ -165,37 +225,9 @@ public class GoAgeParsingTests
     /// Every input on which AgeSharp and go-age disagree, by parser and input name. A difference
     /// not listed here fails the test, and so does one listed here that no longer differs.
     /// </summary>
-    private const string CommentLineBefore =
-        "go-age's agessh.ParseRecipient passes over comment lines before the key (ssh.ParseAuthorizedKey does); AgeSharp has refused this since before #165";
-
-    private const string LinesAfterABareKey =
-        "go-age reads the key on the first line and ignores the lines after it; AgeSharp, given a key without a comment, reads the next line as part of the key and refuses it (since before #165)";
-
-    private const string LeadingWhitespace =
-        "AgeSharp reads a private key after leading spaces or tabs; go-age's agessh.ParseIdentity finds no key there";
-
-    private const string TagPqInPostQuantumFile =
-        "go-age's ParsePostQuantumRecipients refuses an age1tagpq1 line (its library reads no tagged recipient); AgeSharp reads it as post-quantum";
-
     private static readonly Dictionary<(string Parser, string Input), (Kind Kind, string Reason)> KnownDifferences = new()
     {
-        [("SshEd25519Recipient.Parse", "ssh-ed25519-public comment-line-before")] = (Kind.Undecided, CommentLineBefore),
-        [("SshRsaRecipient.Parse", "ssh-rsa-public comment-line-before")] = (Kind.Undecided, CommentLineBefore),
-        [("SshEd25519Recipient.Parse", "ssh-ed25519-public-bare comment-line-before")] = (Kind.Undecided, CommentLineBefore),
-        [("SshEd25519Recipient.Parse", "ssh-ed25519-public-bare comment-line-after")] = (Kind.Undecided, LinesAfterABareKey),
-        [("SshEd25519Recipient.Parse", "ssh-ed25519-public-bare twice-on-two-lines")] = (Kind.Undecided, LinesAfterABareKey),
-        [("SshIdentity.Parse(pem)", "ssh-ed25519-private leading-space")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem)", "ssh-ed25519-private leading-tab")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem)", "ssh-rsa-private leading-space")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem)", "ssh-rsa-private leading-tab")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem, passphrase)", "ssh-ed25519-private leading-space")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem, passphrase)", "ssh-ed25519-private leading-tab")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem, passphrase)", "ssh-rsa-private leading-space")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem, passphrase)", "ssh-rsa-private leading-tab")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem, passphrase)", "ssh-ed25519-protected leading-space")] = (Kind.Undecided, LeadingWhitespace),
-        [("SshIdentity.Parse(pem, passphrase)", "ssh-ed25519-protected leading-tab")] = (Kind.Undecided, LeadingWhitespace),
-        [("Recipients.ParsePostQuantum", "tagpq recipient line")] = (Kind.Undecided, TagPqInPostQuantumFile),
-        [("Recipients.ParsePostQuantum", "hybrid and tagpq recipient lines")] = (Kind.Undecided, TagPqInPostQuantumFile),
+    
     };
 
     [SkippableFact]

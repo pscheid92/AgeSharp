@@ -22,13 +22,24 @@ public class PostQuantumRecipientsFileTests
     [Fact]
     public void PostQuantumRecipients_AreRead_WithTheFilesSyntax()
     {
-        var text = $"# team\r\n{Pq()}\r\n\r\n{TaggedPq()}\n";
+        var text = $"# team\r\n{Pq()}\r\n\r\n{Pq()}\n";
 
         var recipients = Recipients.ParsePostQuantum(text);
 
-        Assert.Collection(recipients,
-            r => Assert.IsType<MlKem768X25519Recipient>(r),
-            r => Assert.IsType<MlKem768P256TagRecipient>(r));
+        Assert.Equal(2, recipients.Count);
+        Assert.All(recipients, r => Assert.IsType<MlKem768X25519Recipient>(r));
+    }
+
+    // go-age's ParsePostQuantumRecipients reads age1pq1 lines only; Parse reads the tagged ones.
+    [Fact]
+    public void ATaggedPostQuantumRecipient_IsRefused_AndParseReadsIt()
+    {
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParsePostQuantum($"{Pq()}\n{TaggedPq()}\n"));
+
+        Assert.Equal(
+            "recipients file, line 2: only age1pq1 recipients are read here, as go-age's ParsePostQuantumRecipients reads them; " +
+            "read a file with age1tagpq1 recipients with Recipients.Parse", ex.Message);
+        Assert.IsType<MlKem768P256TagRecipient>(Recipients.Parse($"{Pq()}\n{TaggedPq()}\n")[1]);
     }
 
     public static TheoryData<string, Func<string>> Classical => new()

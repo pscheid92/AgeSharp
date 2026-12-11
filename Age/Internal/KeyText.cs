@@ -1,4 +1,5 @@
 using AgeSharp.Crypto.Encodings;
+using AgeSharp.Ssh.Keys;
 
 namespace AgeSharp.Internal;
 
@@ -47,18 +48,18 @@ internal static class KeyText
     }
 
     /// <summary>
-    /// Refuses, in words that say so and without repeating it, an identity or a private key given
-    /// to an SSH recipient parser. Only the key type and the key are looked at: the comment after
-    /// them is free text (<c>me@age-plugin-host</c> is a comment), and go-age reads the first key
-    /// and ignores any lines after it. Comment lines before the key, as an identity file starts
-    /// with, are passed over.
+    /// The error for authorized_keys text that holds no key it reads, in words that never repeat
+    /// a secret key: an identity or a private key where the key should be is named as one, and
+    /// any other text that holds a secret key is refused without quoting it.
     /// </summary>
-    /// <exception cref="FormatException">The text starts with an identity or a private key.</exception>
-    public static void RefuseASecretKeyForAnSshRecipient(string authorizedKeysLine)
-    {
-        if (HoldsASecretKey(KeyFields(authorizedKeysLine)))
-            throw new FormatException(IdentityGivenAsARecipient);
-    }
+    /// <remarks>
+    /// Only the error changes: what is read is decided by the parser, as go-age decides it, and
+    /// a key is read whatever its comment or the lines after it say.
+    /// </remarks>
+    public static FormatException RefusedSshPublicKey(string authorizedKeys, FormatException error) =>
+        !HoldsASecretKey(authorizedKeys) ? error
+        : HoldsASecretKey(KeyFields(authorizedKeys)) ? new FormatException(IdentityGivenAsARecipient, error)
+        : new FormatException("invalid authorized_keys text; it is not quoted, as it holds what looks like a secret key");
 
     // The key type and the key: the first two fields of the first line that is neither blank nor
     // a comment, the line go-age reads the key from.
@@ -81,6 +82,10 @@ internal static class KeyText
     /// <exception cref="FormatException">The text is an age recipient or an SSH public key.</exception>
     public static void RefuseAPublicKey(string pemText)
     {
+        // A key file may start with other lines, which go-age passes over to its PEM block.
+        if (SshKeyParser.HasPemBlock(pemText))
+            return;
+
         var why = APublicKey(pemText);
         if (why.Length > 0)
             throw new FormatException(why);
