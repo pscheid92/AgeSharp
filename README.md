@@ -123,8 +123,9 @@ new Identities(passphrase).Decrypt(encrypted, decrypted);
 ```
 
 The same `Passphrase` encrypts and decrypts, and must be a file's only recipient. It keeps only
-a UTF-8 copy, which `Dispose` clears; pass a `ReadOnlySpan<char>` you clear yourself where the
-passphrase is held for long, since a `string` can't be cleared. Decrypting refuses files that
+a UTF-8 copy, which `Dispose` clears; pass a `ReadOnlySpan<char>`, or UTF-8 bytes to
+`Passphrase.FromUtf8`, that you clear yourself where the passphrase is held for long, since a
+`string` can't be cleared. Decrypting refuses files that
 ask for a work factor above 22, as go-age does; raise it with `MaxWorkFactor`, or lower it for
 [files from strangers](#files-from-strangers):
 

@@ -4,6 +4,13 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
+## Unreleased
+
+### Added
+
+- **A passphrase from UTF-8 bytes:** `Passphrase.FromUtf8`, for a host that holds
+  its secrets as bytes it can clear.
+
 ## 1.0.0-rc.2 — 2026-12-28
 
 Changes since 1.0.0-rc.1. The public API is the same.
