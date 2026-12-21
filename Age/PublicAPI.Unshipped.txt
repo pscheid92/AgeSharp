@@ -1,1 +1,2 @@
 #nullable enable
+static AgeSharp.PluginIdentity.FromPluginName(string! pluginName, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.PluginIdentity!

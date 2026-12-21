@@ -4,6 +4,13 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
+## Unreleased
+
+### Added
+
+- **A plugin identity from the plugin's name:** `PluginIdentity.FromPluginName`, for a plugin
+  that needs no identity data, as go-age's `NewIdentityWithoutData` (`age -j NAME`).
+
 ## 1.0.0-rc.2 — 2026-12-28
 
 Changes since 1.0.0-rc.1. The public API is the same.

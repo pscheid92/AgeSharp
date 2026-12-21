@@ -59,4 +59,8 @@ internal static class PluginKeys
 
             return (PluginNameValidator.Validate(hrp[IdentityPrefix.Length..^1]), data);
         });
+
+    /// <summary>The identity that names a plugin and carries the data, which may be a secret.</summary>
+    public static string EncodeIdentity(string name, ReadOnlySpan<byte> data) =>
+        Bech32.Encode($"{IdentityPrefix}{name}-", data).ToUpperInvariant();
 }
