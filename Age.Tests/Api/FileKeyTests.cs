@@ -125,10 +125,10 @@ public class FileKeyTests
         key.Dispose();
 
         var buffer = new byte[16];
-        Assert.True(identity.TryUnwrap(new Stanza("any", [], []), buffer));
+        Assert.True(identity.TryUnwrap([new Stanza("any", [], [])], buffer));
 
         identity.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => identity.TryUnwrap(new Stanza("any", [], []), buffer));
+        Assert.Throws<ObjectDisposedException>(() => identity.TryUnwrap([new Stanza("any", [], [])], buffer));
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class FileKeyTests
 
         Assert.Throws<ArgumentNullException>(() => new FileKeyIdentity(null!));
         Assert.Throws<ObjectDisposedException>(() => new FileKeyIdentity(disposed));
-        Assert.Throws<ArgumentException>(() => identity.TryUnwrap(new Stanza("any", [], []), new byte[15]));
+        Assert.Throws<ArgumentException>(() => identity.TryUnwrap([new Stanza("any", [], [])], new byte[15]));
     }
 
     [Fact]

@@ -128,7 +128,7 @@ public class EncryptedIdentityFileLazinessTests
         var identityFile = new EncryptedIdentityFile(Protect(key.ToSecretString()), () => "pw".ToCharArray());
         var file = new Recipients(key.Recipient).Encrypt(Plaintext);
         var stanza = AgeHeader.Read(new MemoryStream(file)).Stanzas[0];
-        Assert.True(identityFile.TryUnwrap(stanza, new byte[16]));
+        Assert.True(identityFile.TryUnwrap([stanza], new byte[16]));
 
         // The decrypted identities never leave the file, so only reflection can show that
         // disposing it clears their keys. A renamed field fails here, loudly.
@@ -141,7 +141,7 @@ public class EncryptedIdentityFileLazinessTests
         identityFile.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => inner.ToSecretString());
-        Assert.Throws<ObjectDisposedException>(() => identityFile.TryUnwrap(stanza, new byte[16]));
+        Assert.Throws<ObjectDisposedException>(() => identityFile.TryUnwrap([stanza], new byte[16]));
         Assert.Throws<ObjectDisposedException>(() => identityFile.GetRecipients());
     }
 
@@ -164,7 +164,7 @@ public class EncryptedIdentityFileLazinessTests
         using var identityFile = new EncryptedIdentityFile(Protect(key.ToSecretString()), () => "pw".ToCharArray());
         var stanza = AgeHeader.Read(new MemoryStream(new Recipients(other.Recipient).Encrypt(Plaintext))).Stanzas[0];
 
-        Assert.False(identityFile.TryUnwrap(stanza, new byte[16]));
+        Assert.False(identityFile.TryUnwrap([stanza], new byte[16]));
     }
 
     // What age -p writes.

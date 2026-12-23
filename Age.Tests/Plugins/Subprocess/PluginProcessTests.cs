@@ -471,12 +471,9 @@ public class PluginProcessTests
         }
     }
 
-    // The identity side over a real pipe: a plugin answering identity-v1 with a file key, through
-    // both of PluginIdentity's public TryUnwrap overloads.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PluginIdentityOnPath_WritesThePluginsFileKey(bool asList)
+    // The identity side over a real pipe: a plugin answering identity-v1 with a file key.
+    [Fact]
+    public void PluginIdentityOnPath_WritesThePluginsFileKey()
     {
         var dir = NewTempDir();
         var originalPath = Environment.GetEnvironmentVariable("PATH") ?? "";
@@ -506,9 +503,7 @@ public class PluginProcessTests
             var stanza = new Stanza(name, [], [0x01]);
             var buffer = new byte[16];
 
-            var unwrapped = asList ? identity.TryUnwrap(new[] { stanza }, buffer) : identity.TryUnwrap(stanza, buffer);
-
-            Assert.True(unwrapped);
+            Assert.True(identity.TryUnwrap([stanza], buffer));
             Assert.Equal(fileKey, buffer);
         }
         finally

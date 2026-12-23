@@ -168,13 +168,13 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     }
 
     /// <summary>
-    /// Unwraps the file key from an scrypt stanza: false for a stanza of another type, or one
-    /// wrapped under another passphrase.
+    /// Unwraps the file key into <paramref name="fileKey"/> from an scrypt stanza: false if there
+    /// is none, or it was wrapped under another passphrase.
     /// </summary>
-    /// <exception cref="AgeFormatException">The stanza claims to be scrypt but is malformed, or asks for more than <see cref="MaxWorkFactor"/>.</exception>
+    /// <exception cref="AgeFormatException">A stanza claims to be scrypt but is malformed, or asks for more than <see cref="MaxWorkFactor"/>.</exception>
     /// <exception cref="ObjectDisposedException">The passphrase has been disposed.</exception>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) =>
-        UnwrapInto(stanza, fileKey);
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
+        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
 
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)

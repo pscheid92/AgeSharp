@@ -125,11 +125,9 @@ public class IdentityOrderTests
     {
         public List<string> Calls { get; } = log ?? [];
 
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
         {
-            if (Calls.LastOrDefault() != name)
-                Calls.Add(name);
-
+            Calls.Add(name);
             return false;
         }
     }

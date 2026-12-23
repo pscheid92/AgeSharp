@@ -66,12 +66,15 @@ public sealed class SshRsaIdentity : IIdentityWithRecipient, IDisposable
         Recipient;
 
     /// <summary>
-    /// Unwraps the file key from an <c>ssh-rsa</c> stanza into <paramref name="fileKey"/>:
-    /// false for stanzas of other types or addressed to a different SSH key (tag mismatch).
+    /// Unwraps the file key into <paramref name="fileKey"/> from the first <c>ssh-rsa</c> stanza
+    /// addressed to this key: false if there is none (no stanza has the key's tag).
     /// </summary>
-    /// <exception cref="AgeFormatException">The stanza claims to be ssh-rsa but is malformed.</exception>
+    /// <exception cref="AgeFormatException">A stanza claims to be ssh-rsa but is malformed.</exception>
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) =>
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
+        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+
+    private bool UnwrapInto(Stanza stanza, Span<byte> fileKey) =>
         FileKey.Deliver(UnwrapToArray(stanza), fileKey);
 
     private byte[]? UnwrapToArray(Stanza stanza)

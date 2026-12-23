@@ -890,41 +890,6 @@ public class PluginTests
         Assert.IsType<PluginIdentity>(parsed[0]);
     }
 
-    // --- Default batch Unwrap on IIdentity ---
-
-    [Fact]
-    public void IIdentity_DefaultBatchUnwrap_IteratesCorrectly()
-    {
-        // Use a real X25519 identity to verify the default batch method works
-        using var identity = X25519Identity.Generate();
-        var fileKey = new byte[16];
-        for (int i = 0; i < 16; i++) fileKey[i] = (byte)i;
-
-        // Create a stanza that matches this identity
-        var stanza = identity.Recipient.WrapSingle(fileKey);
-
-        // Create a non-matching stanza
-        using var other = X25519Identity.Generate();
-        var otherStanza = other.Recipient.WrapSingle(fileKey);
-
-        // Batch unwrap with the matching stanza second (cast to IIdentity for default method)
-        var stanzas = new List<Stanza> { otherStanza, stanza };
-        var result = ((IIdentity)identity).UnwrapOrNull(stanzas);
-        Assert.NotNull(result);
-        Assert.Equal(fileKey, result);
-    }
-
-    [Fact]
-    public void IIdentity_DefaultBatchUnwrap_NoMatch_ReturnsNull()
-    {
-        using var identity = X25519Identity.Generate();
-        using var other = X25519Identity.Generate();
-        var stanza = other.Recipient.WrapSingle(new byte[16]);
-
-        var result = ((IIdentity)identity).UnwrapOrNull(new List<Stanza> { stanza });
-        Assert.Null(result);
-    }
-
     // --- AgeEncrypt.Decrypt still works with existing identities ---
 
     [Fact]

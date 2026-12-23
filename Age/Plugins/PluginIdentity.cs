@@ -57,14 +57,6 @@ public sealed class PluginIdentity : IIdentityWithRecipient
     IRecipient IIdentityWithRecipient.Recipient =>
         Recipient;
 
-    /// <summary>Tries to unwrap a single stanza by running the plugin binary.</summary>
-    /// <exception cref="AgePluginException">The plugin failed, misbehaved, or reported an internal error.</exception>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
-    {
-        ArgumentNullException.ThrowIfNull(stanza);
-        return TryUnwrap([stanza], fileKey);
-    }
-
     /// <summary>
     /// Tries to unwrap any of the stanzas in a single plugin session — one
     /// process launch for the whole header, as the plugin protocol intends.

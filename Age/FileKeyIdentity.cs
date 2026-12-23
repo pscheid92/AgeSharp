@@ -1,8 +1,8 @@
 namespace AgeSharp;
 
 /// <summary>
-/// An identity that already knows the file key: it offers that key for any stanza, so a file can
-/// be decrypted with a key obtained elsewhere, from <see cref="Identities.UnwrapFileKey"/> for
+/// An identity that already knows the file key: it offers that key whatever the stanzas, so a file
+/// can be decrypted with a key obtained elsewhere, from <see cref="Identities.UnwrapFileKey"/> for
 /// instance. go-age calls this <c>NewInjectedFileKeyIdentity</c>.
 /// </summary>
 /// <remarks>
@@ -23,11 +23,11 @@ public sealed class FileKeyIdentity : IIdentity
         _fileKey = FileKey.From(fileKey.Bytes);
     }
 
-    /// <summary>Writes the key, for any stanza: whether it is the file's, the header's MAC decides.</summary>
+    /// <summary>Writes the key, whatever the stanzas: whether it is the file's, the header's MAC decides.</summary>
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
+        ArgumentNullException.ThrowIfNull(stanzas);
 
         var key = _fileKey.Bytes;
 

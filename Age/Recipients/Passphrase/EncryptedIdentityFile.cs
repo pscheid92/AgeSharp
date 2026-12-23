@@ -66,7 +66,8 @@ public sealed class EncryptedIdentityFile : IIdentity
 
     /// <summary>
     /// Unwraps the file key with the identities in the file, decrypting it first if it has not
-    /// been: false if none of them opens the stanza.
+    /// been: false if none of them opens a stanza. They are tried in the file's order, each
+    /// given all the stanzas at once, as a plugin needs.
     /// </summary>
     /// <exception cref="AgeIncorrectPassphraseException">The passphrase is wrong.</exception>
     /// <exception cref="AgeAuthenticationException">The file is not encrypted to a passphrase.</exception>
@@ -74,15 +75,15 @@ public sealed class EncryptedIdentityFile : IIdentity
     /// <exception cref="AgeException">The passphrase was not given (the source returned null) or could not be obtained, or the passphrase source decrypted with this file itself.</exception>
     /// <exception cref="OperationCanceledException">The passphrase source threw it, to cancel.</exception>
     /// <exception cref="ObjectDisposedException">The file has been disposed.</exception>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
+        ArgumentNullException.ThrowIfNull(stanzas);
 
         lock (_lock)
         {
             foreach (var identity in Unlocked())
             {
-                if (identity.TryUnwrap(stanza, fileKey))
+                if (identity.TryUnwrap(stanzas, fileKey))
                     return true;
             }
 

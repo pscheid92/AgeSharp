@@ -50,8 +50,10 @@ now says why nothing matched: `StanzaTypes` lists the stanza types in the file, 
 **Custom recipients and identities.**
 - `IRecipient.Wrap` returns a list of stanzas, and a recipient with labels implements
   `IRecipientWithLabels`.
-- `IIdentity.Unwrap`, which returned the file key as an array, is now `TryUnwrap(stanza,
-  Span<byte> fileKey)`, which writes it into the caller's buffer.
+- `IIdentity.Unwrap`, which took one stanza and returned the file key as an array, is now
+  `TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)`. It is called once per file with
+  every stanza in the header, as in go-age, and writes the key into the caller's buffer. Several
+  stanzas may be of your type, for other keys, so try each.
 - An identity that knows its recipient implements `IIdentityWithRecipient`.
 
 **Plugins.** Every `IPluginCallbacks` method is now passed the plugin's name. A secret is
@@ -144,6 +146,9 @@ Compared with preview.7, for the parts of the API that carried over.
 - A recipients file without recipients, and an identity file without identities, are
   refused.
 - A stanza of a protected SSH key's type without arguments is malformed, not skipped.
+- A protected SSH key refuses a file in which a stanza of its type ahead of its own is
+  malformed, whichever key that stanza names, as the same key without a passphrase does. The
+  stanza was skipped.
 - An even RSA exponent, in a public key or a PKCS#1 key, is refused in Go's words
   ("incorrect public exponent").
 - An indented armor begin line, and non-ASCII in a Bech32 key, are refused.

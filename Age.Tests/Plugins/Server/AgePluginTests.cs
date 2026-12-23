@@ -546,13 +546,13 @@ public class AgePluginTests
 
     private sealed class Failing(string message) : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) => throw new InvalidOperationException(message);
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => throw new InvalidOperationException(message);
     }
 
     // Asks the user something, swallows whatever goes wrong, and declines.
     private sealed class Asking(AgePlugin plugin) : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
         {
             try
             {
@@ -567,11 +567,11 @@ public class AgePluginTests
         }
     }
 
-    // Fails on a stanza of one type, and otherwise is the X25519 identity it wraps.
+    // Fails on a file with a stanza of one type, and otherwise is the X25519 identity it wraps.
     private sealed class FailingOn(string type, X25519Identity inner) : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) =>
-            stanza.Type == type ? throw new InvalidOperationException("frood unplugged") : inner.TryUnwrap(stanza, fileKey);
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
+            stanzas.Any(s => s.Type == type) ? throw new InvalidOperationException("frood unplugged") : inner.TryUnwrap(stanzas, fileKey);
 
         public void Dispose() => inner.Dispose();
     }

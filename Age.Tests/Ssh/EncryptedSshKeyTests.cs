@@ -109,9 +109,28 @@ public class EncryptedSshKeyTests
     {
         using var identity = EncryptedSshIdentity.Parse(Key(protectedKey), NeverAsked);
 
-        var ex = Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(new Stanza(type, [], new byte[32]), new byte[FileKey.Size]));
+        var ex = Assert.Throws<AgeFormatException>(() => identity.TryUnwrap([new Stanza(type, [], new byte[32])], new byte[FileKey.Size]));
 
         Assert.Contains(type, ex.Message);
+    }
+
+    // The unlocked key is given every stanza, as in go-age (encrypted_keys.go, Unwrap), so a file
+    // the plain key refuses for a malformed stanza, the protected one refuses too, whichever key
+    // that stanza names.
+    [Theory]
+    [InlineData("ed25519_aes256ctr", "ed25519_plain", "ssh-ed25519", "not-base64!")]
+    [InlineData("rsa_aes256ctr", "rsa_plain", "ssh-rsa", "unexpected")]
+    public void AMalformedStanzaForAnotherKey_IsRefused_AsThePlainKeyRefusesIt(string protectedKey, string plainKey, string type, string badArgument)
+    {
+        using var identity = EncryptedSshIdentity.Parse(Key(protectedKey), () => Passphrase.ToCharArray());
+        using var plain = SshIdentity.Parse(Key(plainKey));
+        Stanza[] stanzas = [new Stanza(type, ["AAAAAA", badArgument], new byte[32]), identity.Recipient.WrapSingle(new byte[FileKey.Size])];
+
+        var expected = Assert.Throws<AgeFormatException>(() => plain.TryUnwrap(stanzas, new byte[FileKey.Size])).Message;
+
+        // Locked at first, then unlocked.
+        Assert.Equal(expected, Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(stanzas, new byte[FileKey.Size])).Message);
+        Assert.Equal(expected, Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(stanzas, new byte[FileKey.Size])).Message);
     }
 
     [Theory]
