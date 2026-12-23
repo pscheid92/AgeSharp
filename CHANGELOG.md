@@ -24,8 +24,8 @@ itself:
 
 | preview.7 | now |
 |---|---|
-| `AgeEncrypt.Encrypt`, `EncryptDetached`, `EncryptReader` | `new Recipients(…).Encrypt`, `EncryptDetached`, `EncryptReader`, plus `EncryptWriter` and the `…Async` forms; armor is `AgeEncryptOptions.Armor` |
-| `AgeEncrypt.Decrypt`, `DecryptDetached`, `DecryptReader` | `new Identities(…).Decrypt`, `DecryptDetached`, `DecryptReader`, plus `DecryptWriter` and the `…Async` forms |
+| `AgeEncrypt.Encrypt`, `EncryptDetached`, `EncryptReader` | `new Recipients(…).Encrypt`, `EncryptDetached`, `EncryptReader`, plus the `…Async` forms; armor is `AgeEncryptOptions.Armor` |
+| `AgeEncrypt.Decrypt`, `DecryptDetached`, `DecryptReader` | `new Identities(…).Decrypt`, `DecryptDetached`, `DecryptReader`, plus the `…Async` forms |
 | `AgeRandomAccess` | `Identities.DecryptReader` on a seekable, binary (not armored) stream returns a seekable reader |
 | `AgeLimits` | `AgeDecryptOptions` (`MaxHeaderBytes`, `MaxRecipientStanzas`, `MaxStanzaArguments`, `MaxArmorLineBytes`, `RequireArmor`); `MaxHeaderLineBytes` is gone, and `MaxArmorLineBytes` defaults to 1 KiB (was 64 KiB) |
 | `AgeKeygen.Generate`, `GeneratePq` | `X25519Identity.Generate`, `MlKem768X25519Identity.Generate` |
@@ -73,6 +73,10 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
   `EncryptedIdentityFile.GetRecipients` now returns those too (#133).
 - **Reading armored input from a pipe or a network stream:** armor is detected by reading
   ahead (#116).
+- **Encrypting and decrypting what code writes to a stream**, such as a serializer or a
+  download: `Encrypt`, `Decrypt` and their `…Async` forms take a function that writes. The
+  result is complete when they return; if the function throws, its exception comes out and
+  the age file is left unfinished, so that it fails to decrypt.
 - **Headers, armor and file keys:**
   - `AgeHeader.Read` and `ReadAsync` read a header on its own.
   - `Armor.Encode` and `Armor.Decode` read and write armor.
@@ -134,8 +138,7 @@ Compared with preview.7, for the parts of the API that carried over.
 - A file whose first line is not an age version line is "not an age file", as go-age's
   "unexpected intro"; "unsupported version" is kept for `age-encryption.org/` lines.
 - A payload chunk that fails says the file is damaged, tampered with or cut short (it said
-  "(final=True)"), and a file that ends after its header says an encrypting writer finishes
-  the file only when disposed.
+  "(final=True)"), and a file that ends after its header says so.
 - The SSH recipients' `ToString` gives the `authorized_keys` line without a comment, which
   `Parse` reads back (it gave the type name).
 - A protected SSH key that decrypts to something unusable says only that, with no text

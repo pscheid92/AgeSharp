@@ -1,4 +1,5 @@
 using System.Collections;
+using System.ComponentModel;
 using System.Security.Cryptography;
 using AgeSharp.Format.Armor;
 using AgeSharp.Format.Headers;
@@ -294,19 +295,53 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     }
 
     /// <summary>
-    /// A stream that encrypts what is written to it, writing the age file to
-    /// <paramref name="ciphertext"/> as it goes, in the manner of <c>GZipStream</c>. The file key
-    /// is wrapped before this returns; nothing is written until the first write. Disposing the
-    /// stream writes the final chunk (and the end marker, if armored), which is what completes the
-    /// file, and leaves <paramref name="ciphertext"/> open. Writes may be synchronous or
-    /// asynchronous; use <c>await using</c> to finish asynchronously too.
+    /// Encrypts what <paramref name="writePlaintext"/> writes to the stream it is given, writing
+    /// the age file to <paramref name="ciphertext"/> as it goes: for a serializer, an archive or
+    /// anything else that writes its output to a stream.
     /// </summary>
     /// <remarks>
-    /// Once a write has thrown, every later write throws the same exception and disposing writes
-    /// nothing more, so a failed file is never completed.
+    /// The file is complete when this returns. If <paramref name="writePlaintext"/> throws, this
+    /// throws the same exception and leaves the file unfinished, so that decrypting it fails.
+    /// Disposing the stream does nothing, so a <c>StreamWriter</c> or <c>GZipStream</c> on top
+    /// needs no <c>leaveOpen</c>.
+    /// </remarks>
+    /// <param name="writePlaintext">Writes the plaintext, all of it, before it returns.</param>
+    /// <param name="ciphertext">Where the file is written.</param>
+    /// <param name="options">Whether to armor; binary by default.</param>
+    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> began an asynchronous write and did not wait for it.</exception>
+    public void Encrypt(Action<Stream> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(writePlaintext);
+
+        NewWriter(ciphertext, options).Receive(writePlaintext);
+    }
+
+    /// <summary>
+    /// The asynchronous <see cref="Encrypt(Action{Stream}, Stream, AgeEncryptOptions?)"/>:
+    /// <paramref name="writePlaintext"/> is given <paramref name="cancellationToken"/> too, and
+    /// the file is complete when the returned task is.
+    /// </summary>
+    /// <remarks>
+    /// Wrapping the file key happens before <paramref name="writePlaintext"/> is called. For a
+    /// plugin recipient that is a synchronous exchange with the plugin's process.
     /// </remarks>
     /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
-    public Stream EncryptWriter(Stream ciphertext, AgeEncryptOptions? options = null)
+    /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> did not await one of its writes.</exception>
+    public async Task EncryptAsync(Func<Stream, CancellationToken, Task> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(writePlaintext);
+
+        await NewWriter(ciphertext, options).ReceiveAsync(writePlaintext, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Not for calling: it makes passing an async function to <c>Encrypt</c>, which would not wait for it, an error.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete("Pass an async function to EncryptAsync and await it.", error: true)]
+    public void Encrypt(Func<Stream, Task> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null) =>
+        throw new NotSupportedException();
+
+    private EncryptWriterStream NewWriter(Stream ciphertext, AgeEncryptOptions? options)
     {
         ArgumentNullException.ThrowIfNull(ciphertext);
         options ??= AgeEncryptOptions.Default;

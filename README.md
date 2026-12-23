@@ -31,11 +31,11 @@ and needs to raise its pin to 2.7.0.
 - Streaming encryption and decryption across all APIs — memory is bounded
   by a single 64 KiB chunk buffer regardless of input size (1 GiB file uses
   the same working set as a 1 MB file)
-- Async throughout: `EncryptAsync`, `DecryptAsync`, `DecryptReaderAsync`, the detached forms
-  and the writers read and write the caller's streams asynchronously
+- Async throughout: `EncryptAsync`, `DecryptAsync`, `DecryptReaderAsync` and the detached
+  forms read and write the caller's streams asynchronously
 - Pull-based streaming (`EncryptReader` / `DecryptReader`) returns a readable
-  `Stream` for pipe-and-forget use cases, and push-based streaming
-  (`EncryptWriter` / `DecryptWriter`) a writable one, as `GZipStream` does
+  `Stream` for pipe-and-forget use cases, and push-based streaming (`Encrypt` / `Decrypt`
+  with a function that writes) hands that function a writable one
 - Detached header APIs (`EncryptDetached` / `DecryptDetached`)
 - Random-access decryption: `DecryptReader` over a seekable binary file returns a seekable
   stream
@@ -250,23 +250,28 @@ decryptedStream.CopyTo(outputStream);
 
 ### Push-based streaming
 
-Returns a writable `Stream`, as `GZipStream` does: you write plaintext (or an age file) to
-it, and it writes the age file (or the plaintext) to the stream you gave it. Disposing it
-finishes the file, so dispose it, with `using` or `await using`.
+For code that writes to a stream, such as a serializer, an archive or a download. Pass a
+function that writes: it is given a `Stream`, and what it writes there is encrypted (or
+decrypted) as it goes.
 
 ```csharp
 // Encrypt: write plaintext, the age file goes to fileStream
-await using (var writer = new Recipients(recipient).EncryptWriter(fileStream))
-    await source.CopyToAsync(writer);
+await new Recipients(recipient).EncryptAsync(
+    (plaintext, ct) => JsonSerializer.SerializeAsync(plaintext, report, cancellationToken: ct),
+    fileStream);
 
 // Decrypt: write the age file, the plaintext goes to outputStream
-using (var writer = new Identities(identity).DecryptWriter(outputStream))
-    await response.Content.CopyToAsync(writer);
+await new Identities(identity).DecryptAsync(response.Content.CopyToAsync, outputStream);
 ```
 
-A decrypt writer only knows the file has ended when it is disposed, so that is where the
-last chunk is checked and where a truncated file throws: until then, the plaintext written
-out is unconfirmed. Once a write fails, a writer fails every later write and finishes nothing.
+When the call returns, the result is complete. If the function throws, the call throws the
+same exception and leaves the result unfinished: an age file that ends there fails to decrypt.
+Plaintext written before the call returns is unconfirmed, since a truncated file is found out
+only at its end.
+
+`Encrypt` and `Decrypt` take a function that is not async. Dispose a `GZipStream` or
+`StreamWriter` you put on top before the function returns, so that all of it is written; it
+needs no `leaveOpen`, since disposing the stream you were given does nothing.
 
 ### Detached headers
 

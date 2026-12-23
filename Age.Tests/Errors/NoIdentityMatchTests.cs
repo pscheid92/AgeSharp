@@ -208,14 +208,10 @@ public class NoIdentityMatchTests
 
         var whole = Assert.Throws<NoIdentityMatchException>(() => with.Decrypt(file)).Message;
         var seekable = Assert.Throws<NoIdentityMatchException>(() => with.DecryptReader(new MemoryStream(file))).Message;
-        var written = Assert.Throws<NoIdentityMatchException>(() =>
-        {
-            using var writer = with.DecryptWriter(new MemoryStream());
-            writer.Write(file);
-        }).Message;
+        var pushed = Assert.Throws<NoIdentityMatchException>(() => with.Decrypt(writer => writer.Write(file), new MemoryStream())).Message;
 
         Assert.Equal(whole, seekable);
-        Assert.Equal(whole, written);
+        Assert.Equal(whole, pushed);
     }
 
     private sealed class CustomIdentity : IIdentity

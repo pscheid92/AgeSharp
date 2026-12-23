@@ -44,7 +44,7 @@ is BouncyCastle's and AgeSharp's own, so both also work in the browser.
 | Feature | Go | Rust | AgeSharp | Notes |
 |---|:---:|:---:|:---:|---|
 | Pull-based streams (`EncryptReader`) | ✅ | ❌ | ✅ | rage encrypts by pushing only (`Encryptor::wrap_output`) |
-| Push-based streams (writers) | ✅ | ✅ | ✅ | Go's `Encrypt` and rage's `wrap_output` push encryption only; AgeSharp pushes decryption too (`DecryptWriter`) |
+| Push-based streams | ✅ | ✅ | ✅ | Go's `Encrypt` and rage's `wrap_output` push encryption only, and return a writer to close or finish; AgeSharp's `Encrypt` and `Decrypt` take a function that writes, and finish when it returns |
 | Random-access decryption | ✅ | ✅ | ✅ | Go `DecryptReaderAt`, rage `Seek` on its stream reader, AgeSharp a seekable `DecryptReader` result; binary files only in Go and AgeSharp, while rage also seeks in armored files |
 | Detached headers | ✅ | ❌ | ✅ | |
 | File-key extraction and injection | ✅ | ❌ | ✅ | Go `ExtractHeader`, `DecryptHeader`, `NewInjectedFileKeyIdentity`; AgeSharp `AgeHeader.ToBytes`, `Identities.UnwrapFileKey`, `FileKeyIdentity` |

@@ -5,9 +5,9 @@ namespace Age.Fuzz;
 
 /// <summary>
 /// Decrypts each input four ways — Decrypt, DecryptReader over a seekable stream and over a
-/// pipe, DecryptWriter — which must agree: all succeed with the same plaintext, or all fail
-/// with an AgeException of the same type. The pipe and the writer take the input in sizes drawn
-/// from it, so chunk and line boundaries fall everywhere.
+/// pipe, Decrypt pushed by a function — which must agree: all succeed with the same plaintext, or
+/// all fail with an AgeException of the same type. The pipe and the function take the input in
+/// sizes drawn from it, so chunk and line boundaries fall everywhere.
 /// </summary>
 /// <remarks>
 /// The identities are the test vectors' (X25519, ML-KEM-768-X25519, the passphrase), and the
@@ -56,7 +56,7 @@ internal static class DecryptTarget
             Outcome(() =>
             {
                 using var output = new MemoryStream();
-                using (var writer = identities.DecryptWriter(output))
+                identities.Decrypt(writer =>
                 {
                     for (var at = 0; at < data.Length;)
                     {
@@ -64,13 +64,13 @@ internal static class DecryptTarget
                         writer.Write(data, at, n);
                         at += n;
                     }
-                }
+                }, output);
                 return output.ToArray();
             }),
         ];
 
         var pattern = string.Join(" ", all.Select(o => o.Plaintext is not null ? "ok" : o.Failure!.GetType().Name));
-        string[] paths = ["Decrypt", "seekable DecryptReader", "piped DecryptReader", "DecryptWriter"];
+        string[] paths = ["Decrypt", "seekable DecryptReader", "piped DecryptReader", "pushed Decrypt"];
         var detail = string.Join("\n", all.Select((o, i) => $"{paths[i]}: " + (o.Plaintext is not null ? $"{o.Plaintext.Length} bytes" : $"{o.Failure!.GetType().Name}: {o.Failure.Message}")));
 
         if (all.Any(o => !SameResult(all[0], o)))

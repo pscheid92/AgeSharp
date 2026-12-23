@@ -44,17 +44,17 @@ internal static class AgeUnderTest
         return new KeyPair(identity.ToSecretString(), identity.Recipient.ToString());
     }
 
-    /// <summary>How a file is written: from a stream, synchronously or not, or through a writer.</summary>
+    /// <summary>How a file is written: from a stream, or pushed by a function, synchronously or not.</summary>
     public enum Encryption
     {
         Stream,
         StreamAsync,
-        Writer,
-        WriterAsync,
+        Pushed,
+        PushedAsync,
     }
 
     /// <summary>
-    /// How a file is read: whole from a seekable stream, from a pipe, pushed into a writer, or
+    /// How a file is read: whole from a seekable stream, from a pipe, pushed by a function, or
     /// through the seekable reader a seekable binary file gets.
     /// </summary>
     public enum Decryption
@@ -62,8 +62,8 @@ internal static class AgeUnderTest
         File,
         Pipe,
         PipeAsync,
-        Writer,
-        WriterAsync,
+        Pushed,
+        PushedAsync,
         Seekable,
         SeekableAsync,
     }
@@ -94,13 +94,12 @@ internal static class AgeUnderTest
                     to.EncryptAsync(input, output, options).GetAwaiter().GetResult();
                     break;
 
-                case Encryption.Writer:
-                    using (var writer = to.EncryptWriter(output, options))
-                        WriteInPieces(writer, plaintext, 4093);
+                case Encryption.Pushed:
+                    to.Encrypt(writer => WriteInPieces(writer, plaintext, 4093), output, options);
                     break;
 
                 default:
-                    WriteInPiecesAsync(to.EncryptWriter(output, options), plaintext, 61).GetAwaiter().GetResult();
+                    to.EncryptAsync((writer, _) => WriteInPiecesAsync(writer, plaintext, 61), output, options).GetAwaiter().GetResult();
                     break;
             }
         }
@@ -113,7 +112,7 @@ internal static class AgeUnderTest
     }
 
     // Writes in pieces of a size that divides nothing in the format, so they split lines, the
-    // header, the nonce and chunks anywhere; then disposes, which is what ends a writer's input.
+    // header, the nonce and chunks anywhere.
     private static void WriteInPieces(Stream writer, byte[] data, int piece)
     {
         for (var at = 0; at < data.Length; at += piece)
@@ -133,11 +132,8 @@ internal static class AgeUnderTest
 
     private static async Task WriteInPiecesAsync(Stream writer, byte[] data, int piece)
     {
-        await using (writer)
-        {
-            for (var at = 0; at < data.Length; at += piece)
-                await writer.WriteAsync(data.AsMemory(at, Math.Min(piece, data.Length - at)));
-        }
+        for (var at = 0; at < data.Length; at += piece)
+            await writer.WriteAsync(data.AsMemory(at, Math.Min(piece, data.Length - at)));
     }
 
     /// <summary>Encrypts with the header and the payload written apart.</summary>
@@ -197,13 +193,12 @@ internal static class AgeUnderTest
                     with.DecryptAsync(input, output).GetAwaiter().GetResult();
                     break;
 
-                case Decryption.Writer:
-                    using (var writer = with.DecryptWriter(output))
-                        WriteInPieces(writer, ciphertext, 4093);
+                case Decryption.Pushed:
+                    with.Decrypt(writer => WriteInPieces(writer, ciphertext, 4093), output);
                     break;
 
-                case Decryption.WriterAsync:
-                    WriteInPiecesAsync(with.DecryptWriter(output), ciphertext, 61).GetAwaiter().GetResult();
+                case Decryption.PushedAsync:
+                    with.DecryptAsync((writer, _) => WriteInPiecesAsync(writer, ciphertext, 61), output).GetAwaiter().GetResult();
                     break;
 
                 case Decryption.Seekable:

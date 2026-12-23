@@ -129,6 +129,29 @@ public class ChecksGoAgeMakesTooTests(Xunit.Abstractions.ITestOutputHelper outpu
         Assert.Contains(goAgesReason, Show(ex.Message), StringComparison.Ordinal);
     }
 
+    // What encrypting leaves behind when its source fails partway: a file that must not pass for
+    // the whole one, whoever decrypts it. WriterTests has AgeSharp refusing it.
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Interop_AFileLeftUnfinished_IsRefusedByGoAge(bool armor)
+    {
+        Skip.IfNot(AgeCli.Available, "age CLI not found on PATH");
+        using var identity = X25519Identity.Generate();
+        var file = new MemoryStream();
+
+        static void Fail(Stream writer)
+        {
+            writer.Write(new byte[200_000]);
+            throw new IOException("disk unplugged");
+        }
+
+        Assert.Throws<IOException>(() => new Recipients(identity.Recipient).Encrypt(Fail, file, new AgeEncryptOptions { Armor = armor }));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => AgeCli.Decrypt(identity.ToSecretString() + "\n", file.ToArray()));
+        Assert.Contains("unexpected EOF", Show(ex.Message), StringComparison.Ordinal);
+    }
+
     // --- helpers ------------------------------------------------------------------------------
 
     // go-age's error, in the test's output, to show why it refused.

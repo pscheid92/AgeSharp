@@ -1,3 +1,4 @@
+using System.Reflection;
 using AgeSharp;
 using AgeSharp.Format.Armor;
 using AgeSharp.Streaming;
@@ -6,9 +7,9 @@ using Xunit;
 namespace Age.Tests.Streaming;
 
 /// <summary>
-/// The push forms: what is written to an encrypt writer reaches the destination as an age file,
-/// and an age file written to a decrypt writer reaches it as plaintext. Disposing ends the input.
-/// Both stop for good at the first failure.
+/// The push forms: what a function writes reaches the destination as an age file, and an age file
+/// it writes reaches it as plaintext. Returning ends the input; if it throws, the file is left
+/// unfinished and its exception comes out. Both stop for good at the first failure.
 /// </summary>
 public class WriterTests
 {
@@ -28,16 +29,271 @@ public class WriterTests
         using var alice = X25519Identity.Generate();
         var plaintext = Plaintext(size);
         var file = new MemoryStream();
-
-        using (var writer = new Recipients(alice.Recipient).EncryptWriter(file, new AgeEncryptOptions { Armor = armor }))
-            WriteInPieces(writer, plaintext, 1000);
-
         var output = new MemoryStream();
-        using (var writer = new Identities(alice).DecryptWriter(output))
-            WriteInPieces(writer, file.ToArray(), 777);
+
+        new Recipients(alice.Recipient).Encrypt(writer => WriteInPieces(writer, plaintext, 1000), file, new AgeEncryptOptions { Armor = armor });
+        new Identities(alice).Decrypt(writer => WriteInPieces(writer, file.ToArray(), 777), output);
 
         Assert.Equal(plaintext, output.ToArray());
         Assert.Equal(plaintext, new Identities(alice).Decrypt(file.ToArray()));
+    }
+
+    // A file its source cut short must not pass for a whole one, so it is never completed; and the
+    // caller learns why the source failed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhenTheWritingFails_TheFileIsRefused_AndItsExceptionComesOut(bool armor)
+    {
+        using var alice = X25519Identity.Generate();
+        var to = new Recipients(alice.Recipient);
+        var options = new AgeEncryptOptions { Armor = armor };
+        var failure = new IOException("disk unplugged");
+        var file = new MemoryStream();
+        var fileWrittenAsync = new MemoryStream();
+
+        void Export(Stream writer)
+        {
+            writer.Write(Plaintext(2 * Chunk + 10));
+            throw failure;
+        }
+
+        async Task ExportAsync(Stream writer, CancellationToken cancellationToken)
+        {
+            await writer.WriteAsync(Plaintext(2 * Chunk + 10), cancellationToken);
+            throw failure;
+        }
+
+        Assert.Same(failure, Assert.Throws<IOException>(() => to.Encrypt(Export, file, options)));
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => to.EncryptAsync(ExportAsync, fileWrittenAsync, options)));
+
+        Assert.ThrowsAny<AgeException>(() => new Identities(alice).Decrypt(file.ToArray()));
+        Assert.ThrowsAny<AgeException>(() => new Identities(alice).Decrypt(fileWrittenAsync.ToArray()));
+    }
+
+    // Cancelled between two reads of its source, which the stream it writes to never hears of.
+    [Fact]
+    public async Task WhenTheWritingIsCancelled_TheFileIsRefused()
+    {
+        using var alice = X25519Identity.Generate();
+        using var cancellation = new CancellationTokenSource();
+        var file = new MemoryStream();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new Recipients(alice.Recipient).EncryptAsync(async (writer, cancellationToken) =>
+        {
+            await writer.WriteAsync(Plaintext(2 * Chunk + 10), cancellationToken);
+            await cancellation.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+        }, file, cancellationToken: cancellation.Token));
+
+        Assert.Throws<AgeAuthenticationException>(() => new Identities(alice).Decrypt(file.ToArray()));
+    }
+
+    // Not "the file is damaged, tampered with, or cut short": the file may well be fine.
+    [Fact]
+    public async Task WhenADownloadFails_ItsExceptionComesOut()
+    {
+        using var alice = X25519Identity.Generate();
+        var with = new Identities(alice);
+        var file = new Recipients(alice.Recipient).Encrypt(Plaintext(3 * Chunk));
+        var failure = new IOException("the connection was lost");
+
+        void Download(Stream writer)
+        {
+            writer.Write(file.AsSpan(0, 2 * Chunk));
+            throw failure;
+        }
+
+        async Task DownloadAsync(Stream writer, CancellationToken cancellationToken)
+        {
+            await writer.WriteAsync(file.AsMemory(0, 2 * Chunk), cancellationToken);
+            throw failure;
+        }
+
+        Assert.Same(failure, Assert.Throws<IOException>(() => with.Decrypt(Download, new MemoryStream())));
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => with.DecryptAsync(DownloadAsync, new MemoryStream())));
+    }
+
+    // A StreamWriter, GZipStream or TarWriter disposes the stream under it unless told not to.
+    [Fact]
+    public void DisposingTheStream_DoesNotEndTheFile()
+    {
+        using var alice = X25519Identity.Generate();
+        var file = new MemoryStream();
+        var output = new MemoryStream();
+
+        new Recipients(alice.Recipient).Encrypt(writer =>
+        {
+            using (var text = new StreamWriter(writer))
+                text.Write("one ");
+
+            using (var text = new StreamWriter(writer))
+                text.Write("two");
+        }, file);
+
+        new Identities(alice).Decrypt(writer =>
+        {
+            using (var buffered = new BufferedStream(writer))
+                buffered.Write(file.ToArray().AsSpan(0, 100));
+
+            writer.Write(file.ToArray().AsSpan(100));
+        }, output);
+
+        Assert.Equal("one two"u8.ToArray(), output.ToArray());
+    }
+
+    // Returning says that the result is complete, so a failed write the function kept to itself
+    // is thrown all the same.
+    [Fact]
+    public async Task AFailedWriteTheFunctionSwallowed_IsThrown()
+    {
+        using var alice = X25519Identity.Generate();
+        var to = new Recipients(alice.Recipient);
+        var with = new Identities(alice);
+        var plaintext = Plaintext(3 * Chunk);
+        var file = to.Encrypt(plaintext);
+
+        static void Swallow(Stream writer, byte[] data)
+        {
+            try
+            {
+                writer.Write(data);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        static async Task SwallowAsync(Stream writer, byte[] data)
+        {
+            try
+            {
+                await writer.WriteAsync(data);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        Assert.Throws<IOException>(() => to.Encrypt(writer => Swallow(writer, plaintext), new FailingStream(failAt: 100)));
+        Assert.Throws<IOException>(() => with.Decrypt(writer => Swallow(writer, file), new FailingStream(failAt: 100)));
+        await Assert.ThrowsAsync<IOException>(() => to.EncryptAsync((writer, _) => SwallowAsync(writer, plaintext), new FailingStream(failAt: 100)));
+        await Assert.ThrowsAsync<IOException>(() => with.DecryptAsync((writer, _) => SwallowAsync(writer, file), new FailingStream(failAt: 100)));
+    }
+
+    // A cancellation the function never noticed: what completes the file is cancelled instead.
+    [Fact]
+    public async Task CancelledAfterTheLastWrite_TheFileIsRefused()
+    {
+        using var alice = X25519Identity.Generate();
+        using var cancellation = new CancellationTokenSource();
+        var file = new MemoryStream();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new Recipients(alice.Recipient).EncryptAsync(async (writer, _) =>
+        {
+            await writer.WriteAsync(Plaintext(2 * Chunk + 10));
+            await cancellation.CancelAsync();
+        }, file, cancellationToken: cancellation.Token));
+
+        Assert.Throws<AgeAuthenticationException>(() => new Identities(alice).Decrypt(file.ToArray()));
+    }
+
+    [Fact]
+    public async Task TheFunction_IsGivenTheCallersToken()
+    {
+        using var alice = X25519Identity.Generate();
+        using var cancellation = new CancellationTokenSource();
+        var given = new List<CancellationToken>();
+        var file = new MemoryStream();
+
+        await new Recipients(alice.Recipient).EncryptAsync((_, cancellationToken) =>
+        {
+            given.Add(cancellationToken);
+            return Task.CompletedTask;
+        }, file, cancellationToken: cancellation.Token);
+
+        await new Identities(alice).DecryptAsync(async (writer, cancellationToken) =>
+        {
+            given.Add(cancellationToken);
+            await writer.WriteAsync(file.ToArray(), cancellationToken);
+        }, new MemoryStream(), cancellationToken: cancellation.Token);
+
+        Assert.Equal([cancellation.Token, cancellation.Token], given);
+    }
+
+    // What it has yet to write would be missing from a file that is complete.
+    [Fact]
+    public async Task AWriteStillRunningAtTheReturn_IsRefused()
+    {
+        using var alice = X25519Identity.Generate();
+        var file = new Recipients(alice.Recipient).Encrypt(Plaintext(3 * Chunk));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new Recipients(alice.Recipient).EncryptAsync((writer, cancellationToken) =>
+        {
+            _ = writer.WriteAsync(Plaintext(3 * Chunk), cancellationToken).AsTask();
+            return Task.CompletedTask;
+        }, new StalledStream()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new Identities(alice).DecryptAsync((writer, cancellationToken) =>
+        {
+            _ = writer.WriteAsync(file, cancellationToken).AsTask();
+            return Task.CompletedTask;
+        }, new StalledStream()));
+
+        Assert.Throws<InvalidOperationException>(() => new Recipients(alice.Recipient).Encrypt(
+            writer => { _ = writer.WriteAsync(Plaintext(3 * Chunk)).AsTask(); }, new StalledStream()));
+    }
+
+    // The second write is refused, and nobody sees its exception; the first ends well before the
+    // function returns. The file would lack the second.
+    [Fact]
+    public async Task AWriteBegunBeforeTheLastHasEnded_IsRefused()
+    {
+        using var alice = X25519Identity.Generate();
+        var destination = new StalledStream();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new Recipients(alice.Recipient).EncryptAsync(async (writer, cancellationToken) =>
+        {
+            var first = writer.WriteAsync(Plaintext(10), cancellationToken).AsTask();
+            _ = writer.WriteAsync(Plaintext(20), cancellationToken).AsTask();
+            destination.Resume();
+            await first;
+        }, destination));
+    }
+
+    // It would return at its first await, and the file be completed without the rest.
+    [Fact]
+    public void AnAsyncFunction_DoesNotCompileWhereItWouldNotBeAwaited()
+    {
+        using var alice = X25519Identity.Generate();
+        var encrypt = typeof(Recipients).GetMethod(nameof(Recipients.Encrypt), [typeof(Func<Stream, Task>), typeof(Stream), typeof(AgeEncryptOptions)])!;
+        var decrypt = typeof(Identities).GetMethod(nameof(Identities.Decrypt), [typeof(Func<Stream, Task>), typeof(Stream), typeof(AgeDecryptOptions)])!;
+        object?[] arguments = [(Stream _) => Task.CompletedTask, new MemoryStream(), null];
+
+        Assert.True(encrypt.GetCustomAttribute<ObsoleteAttribute>()?.IsError);
+        Assert.True(decrypt.GetCustomAttribute<ObsoleteAttribute>()?.IsError);
+
+        // Reflection gets past the compiler, and no further.
+        Assert.Throws<NotSupportedException>(() => encrypt.Invoke(new Recipients(alice.Recipient), BindingFlags.DoNotWrapExceptions, null, arguments, null));
+        Assert.Throws<NotSupportedException>(() => decrypt.Invoke(new Identities(alice), BindingFlags.DoNotWrapExceptions, null, arguments, null));
+    }
+
+    [Fact]
+    public async Task NullArguments_AreRefusedBeforeAnythingIsWritten()
+    {
+        using var alice = X25519Identity.Generate();
+        var to = new Recipients(alice.Recipient);
+        var with = new Identities(alice);
+        var destination = new MemoryStream();
+
+        Assert.Throws<ArgumentNullException>(() => to.Encrypt((Action<Stream>)null!, destination));
+        Assert.Throws<ArgumentNullException>(() => with.Decrypt((Action<Stream>)null!, destination));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => to.EncryptAsync((Func<Stream, CancellationToken, Task>)null!, destination));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => with.DecryptAsync((Func<Stream, CancellationToken, Task>)null!, destination));
+        Assert.Throws<ArgumentNullException>(() => to.Encrypt(_ => { }, null!));
+        Assert.Throws<ArgumentNullException>(() => with.Decrypt(_ => { }, null!));
+
+        Assert.Equal(0, destination.Length);
     }
 
     // The writer's file is the reader's, armor lines and all: only the random parts differ, so
@@ -115,47 +371,69 @@ public class WriterTests
         var plaintext = Plaintext(3 * Chunk + 5);
         var file = new MemoryStream();
 
-        await using (var writer = new Recipients(alice.Recipient).EncryptWriter(new AsyncOnlyStream(file), new AgeEncryptOptions { Armor = armor }))
+        await new Recipients(alice.Recipient).EncryptAsync(async (writer, _) =>
         {
             await writer.WriteAsync(plaintext.AsMemory(0, 10));
             await writer.WriteAsync(plaintext, 10, plaintext.Length - 10, CancellationToken.None);
             await writer.FlushAsync();
-        }
+        }, new AsyncOnlyStream(file), new AgeEncryptOptions { Armor = armor });
 
         var output = new MemoryStream();
-        await using (var writer = new Identities(alice).DecryptWriter(new AsyncOnlyStream(output)))
+        await new Identities(alice).DecryptAsync(async (writer, _) =>
         {
             var bytes = file.ToArray();
             await writer.WriteAsync(bytes.AsMemory(0, 100));
             await writer.WriteAsync(bytes, 100, bytes.Length - 100, CancellationToken.None);
             await writer.FlushAsync();
-        }
+        }, new AsyncOnlyStream(output));
+
+        Assert.Equal(plaintext, output.ToArray());
+    }
+
+    // As a file or a network stream does, and a MemoryStream never: awaited one by one, no write
+    // is taken for one still running.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADestinationWhoseWritesEndLater_RoundTrips(bool armor)
+    {
+        using var alice = X25519Identity.Generate();
+        var plaintext = Plaintext(3 * Chunk + 5);
+        var file = new MemoryStream();
+        var output = new MemoryStream();
+
+        await new Recipients(alice.Recipient).EncryptAsync(
+            (writer, cancellationToken) => new MemoryStream(plaintext).CopyToAsync(writer, 10_007, cancellationToken),
+            new YieldingStream(file), new AgeEncryptOptions { Armor = armor });
+
+        await new Identities(alice).DecryptAsync(
+            (writer, cancellationToken) => new MemoryStream(file.ToArray()).CopyToAsync(writer, 10_007, cancellationToken),
+            new YieldingStream(output));
 
         Assert.Equal(plaintext, output.ToArray());
     }
 
     [Fact]
-    public void TheEncryptWriter_WritesNothingUntilWrittenTo()
+    public void Encrypting_WritesNothingUntilTheFunctionDoes()
     {
         using var alice = X25519Identity.Generate();
         var file = new MemoryStream();
 
-        var writer = new Recipients(alice.Recipient).EncryptWriter(file);
-        Assert.Equal(0, file.Length);
+        new Recipients(alice.Recipient).Encrypt(_ => Assert.Equal(0, file.Length), file);
 
-        writer.Dispose();
-        writer.Dispose();
         Assert.Equal([], new Identities(alice).Decrypt(file.ToArray()));
     }
 
     [Fact]
-    public void TheEncryptWriter_RefusesMixedLabelsBeforeWritingAnything()
+    public void MixedLabels_AreRefusedBeforeTheFunctionIsCalled()
     {
         using var classical = X25519Identity.Generate();
         using var postQuantum = MlKem768X25519Identity.Generate();
         var file = new MemoryStream();
+        var called = false;
 
-        Assert.Throws<AgeException>(() => new Recipients(classical.Recipient, postQuantum.Recipient).EncryptWriter(file));
+        Assert.Throws<AgeException>(() => new Recipients(classical.Recipient, postQuantum.Recipient).Encrypt(_ => { called = true; }, file));
+        Assert.False(called);
         Assert.Equal(0, file.Length);
     }
 
@@ -166,20 +444,20 @@ public class WriterTests
         var file = new MemoryStream();
         var output = new MemoryStream();
 
-        new Recipients(alice.Recipient).EncryptWriter(file).Dispose();
-        using (var writer = new Identities(alice).DecryptWriter(output))
-            writer.Write(file.ToArray());
+        new Recipients(alice.Recipient).Encrypt(_ => { }, file);
+        new Identities(alice).Decrypt(writer => writer.Write(file.ToArray()), output);
 
         Assert.True(file.CanWrite);
         Assert.True(output.CanWrite);
     }
 
     [Fact]
-    public void TheWriters_OnlyWrite()
+    public void TheStreams_OnlyWrite()
     {
         using var alice = X25519Identity.Generate();
+        var file = new Recipients(alice.Recipient).Encrypt([]);
 
-        foreach (var writer in new[] { new Recipients(alice.Recipient).EncryptWriter(new MemoryStream()), new Identities(alice).DecryptWriter(new MemoryStream()) })
+        static void OnlyWrites(Stream writer)
         {
             Assert.False(writer.CanRead);
             Assert.False(writer.CanSeek);
@@ -192,18 +470,23 @@ public class WriterTests
             Assert.Throws<NotSupportedException>(() => writer.SetLength(0));
             writer.Flush();
         }
+
+        new Recipients(alice.Recipient).Encrypt(OnlyWrites, new MemoryStream());
+        new Identities(alice).Decrypt(writer => { OnlyWrites(writer); writer.Write(file); }, new MemoryStream());
     }
 
     [Fact]
-    public async Task AWriterDisposed_TakesNoMore()
+    public async Task OnceItHasReturned_TheStreamTakesNoMore()
     {
         using var alice = X25519Identity.Generate();
-        var encrypting = new Recipients(alice.Recipient).EncryptWriter(new MemoryStream());
-        var decrypting = new Identities(alice).DecryptWriter(new MemoryStream());
-        encrypting.Dispose();
-        await Assert.ThrowsAsync<AgeFormatException>(async () => await decrypting.DisposeAsync());
+        var kept = new List<Stream>();
+        var file = new MemoryStream();
 
-        foreach (var writer in new[] { encrypting, decrypting })
+        new Recipients(alice.Recipient).Encrypt(kept.Add, file);
+        Assert.Throws<AgeFormatException>(() => new Identities(alice).Decrypt(kept.Add, new MemoryStream()));
+        var length = file.Length;
+
+        foreach (var writer in kept)
         {
             Assert.Throws<ObjectDisposedException>(() => writer.Write([1]));
             await Assert.ThrowsAsync<ObjectDisposedException>(async () => await writer.WriteAsync(new byte[1]));
@@ -211,62 +494,58 @@ public class WriterTests
             await Assert.ThrowsAsync<ObjectDisposedException>(() => writer.FlushAsync());
             await writer.DisposeAsync();
         }
+
+        Assert.Equal(2, kept.Count);
+        Assert.Equal(length, file.Length);
     }
 
     // A failed write may have lost plaintext the destination never took; the file is not finished.
     [Fact]
-    public void AfterTheDestinationFails_TheEncryptWriterKeepsFailing_AndFinishesNothing()
+    public void AfterTheDestinationFails_EncryptingKeepsFailing_AndFinishesNothing()
     {
         using var alice = X25519Identity.Generate();
         var destination = new FailingStream(failAt: 100);
-        var writer = new Recipients(alice.Recipient).EncryptWriter(destination);
+        IOException? first = null;
+        var written = -1L;
 
-        var first = Assert.Throws<IOException>(() => writer.Write(Plaintext(3 * Chunk)));
-        var retry = Assert.Throws<IOException>(() => writer.Write([1]));
-        Assert.Same(first, retry);
+        var last = Assert.Throws<IOException>(() => new Recipients(alice.Recipient).Encrypt(writer =>
+        {
+            first = Assert.Throws<IOException>(() => writer.Write(Plaintext(3 * Chunk)));
+            Assert.Same(first, Assert.Throws<IOException>(() => writer.Write([1])));
+            written = destination.Written;
+        }, destination));
 
-        var written = destination.Written;
-        writer.Dispose();
+        Assert.Same(first, last);
         Assert.Equal(written, destination.Written);
     }
 
     [Fact]
-    public async Task AfterTheDestinationFails_TheEncryptWriterKeepsFailing_Asynchronously()
+    public async Task AfterTheDestinationFails_EncryptingKeepsFailing_Asynchronously()
     {
         using var alice = X25519Identity.Generate();
         var destination = new FailingStream(failAt: 100);
-        var writer = new Recipients(alice.Recipient).EncryptWriter(destination, new AgeEncryptOptions { Armor = true });
+        IOException? first = null;
+        var written = -1L;
 
-        var first = await Assert.ThrowsAsync<IOException>(async () => await writer.WriteAsync(Plaintext(3 * Chunk)));
-        var retry = await Assert.ThrowsAsync<IOException>(async () => await writer.WriteAsync(new byte[1]));
-        Assert.Same(first, retry);
+        var last = await Assert.ThrowsAsync<IOException>(() => new Recipients(alice.Recipient).EncryptAsync(async (writer, _) =>
+        {
+            first = await Assert.ThrowsAsync<IOException>(async () => await writer.WriteAsync(Plaintext(3 * Chunk)));
+            Assert.Same(first, await Assert.ThrowsAsync<IOException>(async () => await writer.WriteAsync(new byte[1])));
+            written = destination.Written;
+        }, destination, new AgeEncryptOptions { Armor = true }));
 
-        var written = destination.Written;
-        await writer.DisposeAsync();
+        Assert.Same(first, last);
         Assert.Equal(written, destination.Written);
     }
 
     [Fact]
-    public void TheDecryptWriter_ReadsNothingUntilWrittenTo()
+    public void NothingWritten_IsNotAFile()
     {
         using var stranger = X25519Identity.Generate();
         var output = new MemoryStream();
 
-        var writer = new Identities(stranger).DecryptWriter(output);
-
+        Assert.Throws<AgeFormatException>(() => new Identities(stranger).Decrypt(_ => { }, output));
         Assert.Equal(0, output.Length);
-        Assert.Throws<AgeFormatException>(writer.Dispose);
-    }
-
-    [Fact]
-    public void ADecryptWriter_CanBeDisposedTwice()
-    {
-        using var alice = X25519Identity.Generate();
-        var writer = new Identities(alice).DecryptWriter(new MemoryStream());
-        writer.Write(new Recipients(alice.Recipient).Encrypt([1, 2, 3]));
-
-        writer.Dispose();
-        writer.Dispose();
     }
 
     // Armor cut off inside its body, with no newline after its last line, where that line would
@@ -289,11 +568,7 @@ public class WriterTests
         var read = Assert.ThrowsAny<AgeException>(() => new Identities(alice).Decrypt(new MemoryStream(cut), readOutput));
 
         var writtenOutput = new MemoryStream();
-        var written = Assert.ThrowsAny<AgeException>(() =>
-        {
-            using var writer = new Identities(alice).DecryptWriter(writtenOutput);
-            writer.Write(cut);
-        });
+        var written = Assert.ThrowsAny<AgeException>(() => new Identities(alice).Decrypt(writer => writer.Write(cut), writtenOutput));
 
         Assert.Equal(read.Message, written.Message);
         Assert.Equal(0, writtenOutput.Length);
@@ -301,62 +576,55 @@ public class WriterTests
     }
 
     [Fact]
-    public void ATruncatedFile_IsFoundOutWhenDisposing()
+    public void ATruncatedFile_IsFoundOutWhenTheFunctionReturns()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext(2 * Chunk + 10));
-        var output = new MemoryStream();
 
-        var writer = new Identities(alice).DecryptWriter(output);
-        writer.Write(file.AsSpan(0, file.Length - 20));
-
-        Assert.Throws<AgeAuthenticationException>(writer.Dispose);
+        Assert.Throws<AgeAuthenticationException>(() => new Identities(alice).Decrypt(writer => writer.Write(file.AsSpan(0, file.Length - 20)), new MemoryStream()));
     }
 
     [Fact]
-    public async Task ATruncatedFile_IsFoundOutWhenDisposing_Asynchronously()
+    public async Task ATruncatedFile_IsFoundOutWhenTheFunctionReturns_Asynchronously()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext(2 * Chunk + 10), new AgeEncryptOptions { Armor = true });
 
-        var writer = new Identities(alice).DecryptWriter(new MemoryStream());
-        await writer.WriteAsync(file.AsMemory(0, file.Length / 2));
-
-        await Assert.ThrowsAsync<AgeFormatException>(async () => await writer.DisposeAsync());
+        await Assert.ThrowsAsync<AgeFormatException>(() => new Identities(alice).DecryptAsync(
+            async (writer, _) => await writer.WriteAsync(file.AsMemory(0, file.Length / 2)), new MemoryStream()));
     }
 
     // After a chunk fails, the next chunk boundary is unknown: nothing more is taken or finished.
     [Fact]
-    public void AfterAChunkFails_TheDecryptWriterKeepsFailing_AndFinishesNothing()
+    public void AfterAChunkFails_DecryptingKeepsFailing_AndFinishesNothing()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext(3 * Chunk));
         var payloadStart = (int)AgeHeader.Read(new MemoryStream(file)).PayloadOffset!.Value + StreamEncryption.PayloadNonceSize;
         file[payloadStart + 5] ^= 1;
         var output = new MemoryStream();
+        AgeAuthenticationException? first = null;
 
-        var writer = new Identities(alice).DecryptWriter(output);
-        var first = Assert.Throws<AgeAuthenticationException>(() => writer.Write(file));
-        var retry = Assert.Throws<AgeAuthenticationException>(() => writer.Write([1]));
-        Assert.Same(first, retry);
+        var last = Assert.Throws<AgeAuthenticationException>(() => new Identities(alice).Decrypt(writer =>
+        {
+            first = Assert.Throws<AgeAuthenticationException>(() => writer.Write(file));
+            Assert.Same(first, Assert.Throws<AgeAuthenticationException>(() => writer.Write([1])));
+        }, output));
 
-        writer.Dispose();
+        Assert.Same(first, last);
         Assert.Equal(0, output.Length);
     }
 
     // The chunks before it were written out as they authenticated; the final one fails at the end.
     [Fact]
-    public async Task ACorruptFinalChunk_IsFoundOutWhenDisposing()
+    public async Task ACorruptFinalChunk_IsFoundOutWhenTheFunctionReturns()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext(3 * Chunk));
         file[^5] ^= 1;
         var output = new MemoryStream();
 
-        var writer = new Identities(alice).DecryptWriter(output);
-        await writer.WriteAsync(file);
-
-        await Assert.ThrowsAsync<AgeAuthenticationException>(async () => await writer.DisposeAsync());
+        await Assert.ThrowsAsync<AgeAuthenticationException>(() => new Identities(alice).DecryptAsync(async (writer, _) => await writer.WriteAsync(file), output));
         Assert.Equal(2 * Chunk, output.Length);
     }
 
@@ -366,14 +634,15 @@ public class WriterTests
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext(3 * Chunk));
-        var writer = new Identities(alice).DecryptWriter(new FailingStream(failAt: long.MaxValue));
+        OperationCanceledException? first = null;
 
-        var first = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-            await writer.WriteAsync(file, new CancellationToken(canceled: true)));
-        var retry = Assert.ThrowsAny<OperationCanceledException>(() => writer.Write([1]));
+        var last = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new Identities(alice).DecryptAsync(async (writer, _) =>
+        {
+            first = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await writer.WriteAsync(file, new CancellationToken(canceled: true)));
+            Assert.Same(first, Assert.ThrowsAny<OperationCanceledException>(() => writer.Write([1])));
+        }, new FailingStream(failAt: long.MaxValue)));
 
-        Assert.Same(first, retry);
-        writer.Dispose();
+        Assert.Same(first, last);
     }
 
     [Fact]
@@ -383,8 +652,7 @@ public class WriterTests
         var file = new Recipients(alice.Recipient).Encrypt([]);
         var output = new FailingStream(failAt: long.MaxValue);
 
-        using (var writer = new Identities(alice).DecryptWriter(output))
-            writer.Write(file);
+        new Identities(alice).Decrypt(writer => writer.Write(file), output);
 
         Assert.Equal(1, output.Writes);
     }
@@ -394,19 +662,18 @@ public class WriterTests
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext(10));
-        var writer = new Identities(alice).DecryptWriter(new MemoryStream(), new AgeDecryptOptions { RequireArmor = true });
 
-        Assert.Throws<AgeFormatException>(() => writer.Write(file));
+        Assert.Throws<AgeFormatException>(() => new Identities(alice).Decrypt(writer => writer.Write(file), new MemoryStream(), new AgeDecryptOptions { RequireArmor = true }));
     }
 
     [Fact]
-    public void ADisposedSet_GivesNoWriter()
+    public void ADisposedSet_DecryptsNothing()
     {
         using var alice = X25519Identity.Generate();
         var set = Identities.Parse(alice.ToSecretString());
         set.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => set.DecryptWriter(new MemoryStream()));
+        Assert.Throws<ObjectDisposedException>(() => set.Decrypt(_ => { }, new MemoryStream()));
     }
 
     // Whitespace before armor long enough to be looked at twice, then armor, written a byte at a time.
@@ -419,13 +686,12 @@ public class WriterTests
             .. new Recipients(alice.Recipient).Encrypt(plaintext, new AgeEncryptOptions { Armor = true })];
         var output = new MemoryStream();
 
-        using (var writer = new Identities(alice).DecryptWriter(output))
-            WriteInPieces(writer, file, 1);
+        new Identities(alice).Decrypt(writer => WriteInPieces(writer, file, 1), output);
 
         Assert.Equal(plaintext, output.ToArray());
     }
 
-    // A file shorter than the begin marker is decided only when the writer is disposed; what was
+    // A file shorter than the begin marker is decided only when the function returns; what was
     // held to decide it must still be read, and fail as the reading side fails.
     [Theory]
     [InlineData("")]
@@ -441,11 +707,7 @@ public class WriterTests
         var with = new Identities(alice);
 
         var read = Assert.ThrowsAny<AgeException>(() => with.Decrypt(file));
-        var written = Assert.ThrowsAny<AgeException>(() =>
-        {
-            using var writer = with.DecryptWriter(new MemoryStream());
-            writer.Write(file);
-        });
+        var written = Assert.ThrowsAny<AgeException>(() => with.Decrypt(writer => writer.Write(file), new MemoryStream()));
 
         Assert.Equal(read.GetType(), written.GetType());
         Assert.Equal(read.Message, written.Message);
@@ -474,11 +736,7 @@ public class WriterTests
             reader.CopyTo(Stream.Null);
         });
 
-        Assert.Throws<AgeFormatException>(() =>
-        {
-            using var writer = identities.DecryptWriter(Stream.Null, options);
-            WriteInPieces(writer, file, 64 * 1024);
-        });
+        Assert.Throws<AgeFormatException>(() => identities.Decrypt(writer => WriteInPieces(writer, file, 64 * 1024), Stream.Null, options));
 
         _ = plaintext;
     }
@@ -493,12 +751,10 @@ public class WriterTests
     }
 
     // Counts what reaches it, and fails the write that would take it past failAt.
-    private sealed class FailingStream(long failAt) : Stream
+    private sealed class FailingStream(long failAt) : WriteOnlyStream
     {
         public long Written { get; private set; }
         public int Writes { get; private set; }
-
-        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
@@ -515,7 +771,42 @@ public class WriterTests
             Write(buffer.Span);
             return ValueTask.CompletedTask;
         }
+    }
 
+    // Its asynchronous writes always end later, on another thread.
+    private sealed class YieldingStream(Stream inner) : WriteOnlyStream
+    {
+        public override void Write(ReadOnlySpan<byte> buffer) => inner.Write(buffer);
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            await inner.WriteAsync(buffer, cancellationToken);
+        }
+    }
+
+    // Its first asynchronous write goes nowhere until it is told to resume.
+    private sealed class StalledStream : WriteOnlyStream
+    {
+        private readonly TaskCompletionSource _resumed = new();
+        private bool _stalled;
+
+        public void Resume() => _resumed.SetResult();
+
+        public override void Write(ReadOnlySpan<byte> buffer) { }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_stalled)
+                return ValueTask.CompletedTask;
+
+            _stalled = true;
+            return new ValueTask(_resumed.Task);
+        }
+    }
+
+    private abstract class WriteOnlyStream : Stream
+    {
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => true;
@@ -527,6 +818,8 @@ public class WriterTests
             set => throw new NotSupportedException();
         }
 
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public abstract override void Write(ReadOnlySpan<byte> buffer);
         public override void Flush() { }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();

@@ -47,3 +47,11 @@ AgeSharp.Passphrase.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.
 AgeSharp.SshEd25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.SshRsaIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.X25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.Identities.DecryptWriter(System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> System.IO.Stream!
+*REMOVED*AgeSharp.Recipients.EncryptWriter(System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> System.IO.Stream!
+AgeSharp.Identities.Decrypt(System.Action<System.IO.Stream!>! writeCiphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> void
+AgeSharp.Identities.Decrypt(System.Func<System.IO.Stream!, System.Threading.Tasks.Task!>! writeCiphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> void
+AgeSharp.Identities.DecryptAsync(System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! writeCiphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgeSharp.Recipients.Encrypt(System.Action<System.IO.Stream!>! writePlaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> void
+AgeSharp.Recipients.Encrypt(System.Func<System.IO.Stream!, System.Threading.Tasks.Task!>! writePlaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> void
+AgeSharp.Recipients.EncryptAsync(System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! writePlaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

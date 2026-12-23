@@ -1025,8 +1025,9 @@ public class StreamEncryptionTests
     private static byte[] MakePayloadKey() =>
         CryptoHelper.HkdfDerive(FileKeyBytes, Nonce, "payload", 32);
 
-    // Each payload stream owns the key it is handed and disposes it with itself. Only the native
-    // cipher shows it: the portable one has nothing to release, so its Dispose does nothing.
+    // Each payload stream owns the key it is handed and disposes it with itself, or, if a function
+    // writes to it, when that returns. Only the native cipher shows it: the portable one has
+    // nothing to release, so its Dispose does nothing.
     [Theory]
     [InlineData("EncryptStream")]
     [InlineData("EncryptWriterStream")]
@@ -1048,7 +1049,10 @@ public class StreamEncryptionTests
             _ => SeekableDecryptStream.Open(payloadKey, payload),
         };
 
-        stream.Dispose();
+        if (stream is PushStream pushed)
+            pushed.Receive(_ => { });
+        else
+            stream.Dispose();
 
         if (payloadKey.Cipher is BclAeadCipher)
             Assert.Throws<ObjectDisposedException>(() =>

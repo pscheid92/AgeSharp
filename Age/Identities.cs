@@ -1,4 +1,5 @@
 using System.Collections;
+using System.ComponentModel;
 using System.Security.Cryptography;
 using AgeSharp.Format.Armor;
 using AgeSharp.Format.Headers;
@@ -417,25 +418,59 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     }
 
     /// <summary>
-    /// A stream that decrypts the age file written to it, binary or armored, writing the
-    /// plaintext to <paramref name="plaintext"/> a chunk at a time as each authenticates, in the
-    /// manner of <c>GZipStream</c>. Creating it reads nothing; the header is parsed and the file
-    /// key unwrapped once enough of the file has been written. Writes may be synchronous or
-    /// asynchronous; use <c>await using</c> to finish asynchronously too.
+    /// Decrypts the age file, binary or armored, that <paramref name="writeCiphertext"/> writes to
+    /// the stream it is given, writing the plaintext to <paramref name="plaintext"/> a chunk at a
+    /// time as each authenticates: for a download or anything else that writes its output to a
+    /// stream.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Only disposing says the file has ended, so that is where the last chunk is decrypted and
-    /// where a truncated or malformed ending throws. Dispose it explicitly, or with
-    /// <c>using</c>, and expect it to throw. Until it has returned, the plaintext written so far
-    /// is unconfirmed: a file cut short is found out only at its end.
-    /// </para>
-    /// <para>
-    /// Once a write has thrown, every later write throws the same exception and disposing
-    /// finishes nothing and throws nothing more. <paramref name="plaintext"/> stays open.
-    /// </para>
+    /// The plaintext is complete when this returns. Until then what has been written is
+    /// unconfirmed, since a file cut short is found out only at its end. If
+    /// <paramref name="writeCiphertext"/> throws, this throws the same exception. Disposing the
+    /// stream does nothing.
     /// </remarks>
-    public Stream DecryptWriter(Stream plaintext, AgeDecryptOptions? options = null)
+    /// <param name="writeCiphertext">Writes the age file, all of it, before it returns.</param>
+    /// <param name="plaintext">Where the plaintext is written.</param>
+    /// <param name="options">Whether to require armor, and limits on the header and the armor.</param>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
+    /// <exception cref="AgeException">The file is malformed, cut short, or failed authentication.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="writeCiphertext"/> began an asynchronous write and did not wait for it.</exception>
+    public void Decrypt(Action<Stream> writeCiphertext, Stream plaintext, AgeDecryptOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(writeCiphertext);
+
+        NewWriter(plaintext, options).Receive(writeCiphertext);
+    }
+
+    /// <summary>
+    /// The asynchronous <see cref="Decrypt(Action{Stream}, Stream, AgeDecryptOptions?)"/>:
+    /// <paramref name="writeCiphertext"/> is given <paramref name="cancellationToken"/> too, and
+    /// the plaintext is complete when the returned task is.
+    /// </summary>
+    /// <remarks>
+    /// Unwrapping the file key happens in the write that completes the header. For a plugin
+    /// identity that is a synchronous exchange with the plugin's process, and an encrypted SSH
+    /// key asks for its passphrase synchronously.
+    /// </remarks>
+    /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
+    /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
+    /// <exception cref="AgeException">The file is malformed, cut short, or failed authentication.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="writeCiphertext"/> did not await one of its writes.</exception>
+    public async Task DecryptAsync(Func<Stream, CancellationToken, Task> writeCiphertext, Stream plaintext, AgeDecryptOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(writeCiphertext);
+
+        await NewWriter(plaintext, options).ReceiveAsync(writeCiphertext, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Not for calling: it makes passing an async function to <c>Decrypt</c>, which would not wait for it, an error.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete("Pass an async function to DecryptAsync and await it.", error: true)]
+    public void Decrypt(Func<Stream, Task> writeCiphertext, Stream plaintext, AgeDecryptOptions? options = null) =>
+        throw new NotSupportedException();
+
+    private DecryptWriterStream NewWriter(Stream plaintext, AgeDecryptOptions? options)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
         ObjectDisposedException.ThrowIf(_disposed, this);

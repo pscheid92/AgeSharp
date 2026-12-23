@@ -59,23 +59,14 @@ public class LargeFileBenchmarks
     // The push forms, fed by CopyTo in its default 80 KiB pieces, as a caller copying a file
     // into them would.
     [Benchmark]
-    public void EncryptWriter256MiB()
-    {
-        using var writer = new Recipients(_recipient).EncryptWriter(Stream.Null);
-        new MemoryStream(_plaintext).CopyTo(writer);
-    }
+    public void EncryptPushed256MiB() =>
+        new Recipients(_recipient).Encrypt(new MemoryStream(_plaintext).CopyTo, Stream.Null);
 
     [Benchmark]
-    public void DecryptWriter256MiB()
-    {
-        using var writer = new Identities(_identity).DecryptWriter(Stream.Null);
-        new MemoryStream(_ciphertext).CopyTo(writer);
-    }
+    public void DecryptPushed256MiB() =>
+        new Identities(_identity).Decrypt(new MemoryStream(_ciphertext).CopyTo, Stream.Null);
 
     [Benchmark]
-    public void DecryptWriterArmored256MiB()
-    {
-        using var writer = new Identities(_identity).DecryptWriter(Stream.Null);
-        new MemoryStream(_armoredCiphertext).CopyTo(writer);
-    }
+    public void DecryptPushedArmored256MiB() =>
+        new Identities(_identity).Decrypt(new MemoryStream(_armoredCiphertext).CopyTo, Stream.Null);
 }
