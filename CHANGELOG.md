@@ -146,6 +146,9 @@ Compared with preview.7, for the parts of the API that carried over.
 - A recipients file without recipients, and an identity file without identities, are
   refused.
 - A stanza of a protected SSH key's type without arguments is malformed, not skipped.
+- A protected SSH key refuses a file in which a stanza of its type ahead of its own is
+  malformed, whichever key that stanza names, as the same key without a passphrase does. The
+  stanza was skipped.
 - An even RSA exponent, in a public key or a PKCS#1 key, is refused in Go's words
   ("incorrect public exponent").
 - An indented armor begin line, and non-ASCII in a Bech32 key, are refused.

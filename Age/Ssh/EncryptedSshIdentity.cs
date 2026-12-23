@@ -81,7 +81,7 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     /// Unwraps the file key into <paramref name="fileKey"/> from the first stanza addressed to
     /// this SSH key: false, without asking for the passphrase, if there is none.
     /// </summary>
-    /// <exception cref="AgeFormatException">A stanza is of this key's type but has no arguments, or is addressed to this key but is malformed.</exception>
+    /// <exception cref="AgeFormatException">A stanza claims to be of this key's type but is malformed.</exception>
     /// <exception cref="AgeIncorrectPassphraseException">The passphrase is wrong (or the key's encrypted section is damaged, which OpenSSH cannot tell apart).</exception>
     /// <exception cref="AgeException">
     /// The key cannot be decrypted here (its cipher, KDF or round count, or a browser
@@ -95,30 +95,19 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     /// The identity stays locked while the passphrase source runs: other threads using it wait,
     /// and the source must not itself decrypt with this identity.
     /// </remarks>
-    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
-        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
-
-    private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
+        ArgumentNullException.ThrowIfNull(stanzas);
 
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            if (stanza.Type != _keyType)
-                return false;
-
-            // Malformed, as go-age and the unlocked key say, not someone else's stanza; the
-            // unlocked key checks the rest of its shape.
-            if (stanza.Args.Count < 1)
-                throw new AgeFormatException($"{_keyType} stanza has no arguments");
-
-            if (stanza.Args[0] != _tag)
-                return false;
-
             if (_unlocked is null)
             {
+                if (!stanzas.Any(IsForThisKey))
+                    return false;
+
                 // The lock is reentrant: a passphrase source that decrypts with this identity
                 // would get here again, ask itself again, and so on.
                 if (_unlocking)
@@ -147,9 +136,25 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
                 _unlocked = unlocked;
             }
 
-            // Only the stanza with our tag: one with another key's tag is not checked further.
-            return _unlocked.TryUnwrap([stanza], fileKey);
+            // Every stanza, as in go-age: a malformed one is an error whichever key it names.
+            return _unlocked.TryUnwrap(stanzas, fileKey);
         }
+    }
+
+    // Told by the tag, which needs no passphrase.
+    private bool IsForThisKey(Stanza stanza)
+    {
+        ArgumentNullException.ThrowIfNull(stanza);
+
+        if (stanza.Type != _keyType)
+            return false;
+
+        // Malformed, as go-age and the unlocked key say, not someone else's stanza; the
+        // unlocked key checks the rest of its shape.
+        if (stanza.Args.Count < 1)
+            throw new AgeFormatException($"{_keyType} stanza has no arguments");
+
+        return stanza.Args[0] == _tag;
     }
 
     /// <summary>Disposes the decrypted key, if the passphrase was ever given.</summary>
