@@ -215,4 +215,6 @@ Compared with preview.7, for the parts of the API that carried over.
 - The tagged recipients' P-256 exchange runs in constant time on the platform's
   `ECDiffieHellman`. BouncyCastle's is kept for the browser (#135).
 - The README's examples start from post-quantum keys (`MlKem768X25519Identity`).
+- On nuget.org, the README no longer opens with raw HTML, and all its links work. Its header
+  example no longer crashes on a stanza without arguments.
 - CI runs the tests against go-age 1.4.0 and its tagged-recipient test plugin (#150, #152).

@@ -1,10 +1,4 @@
-<p align="center">
-    <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://github.com/FiloSottile/age/blob/main/logo/logo_white.svg">
-        <source media="(prefers-color-scheme: light)" srcset="https://github.com/FiloSottile/age/blob/main/logo/logo.svg">
-        <img alt="The age logo, a wireframe of St. Peters dome in Rome, with the text: age, file encryption" width="600" src="https://github.com/FiloSottile/age/blob/main/logo/logo.svg">
-    </picture>
-</p>
+# AgeSharp
 
 [![NuGet](https://img.shields.io/nuget/v/AgeSharp)](https://www.nuget.org/packages/AgeSharp)
 [![codecov](https://codecov.io/gh/pscheid92/AgeSharp/graph/badge.svg?token=QNXDXPJU8Q)](https://codecov.io/gh/pscheid92/AgeSharp)
@@ -322,7 +316,7 @@ Console.WriteLine($"Armored: {header.IsArmored}");
 Console.WriteLine($"Payload offset: {header.PayloadOffset}");   // null for an armored file
 
 foreach (var stanza in header.Stanzas)
-    Console.WriteLine($"  {stanza.Type}: {stanza.Args[0]}");
+    Console.WriteLine($"  {stanza.Type}: {string.Join(' ', stanza.Args)}");
 ```
 
 ### Armor on its own
@@ -624,7 +618,7 @@ make bench      # Run BenchmarkDotNet benchmarks
 make fuzz       # Fuzz the parsers and the plugin protocol for a minute (FUZZ_SECONDS=900 for longer)
 ```
 
-[Age.Fuzz/README.md](Age.Fuzz/README.md) says what the fuzzer checks and how to reproduce a finding.
+[Age.Fuzz/README.md](https://github.com/pscheid92/AgeSharp/blob/main/Age.Fuzz/README.md) says what the fuzzer checks and how to reproduce a finding.
 
 ### Interop tests
 
@@ -682,11 +676,11 @@ files. Add new API to `Unshipped`. A release moves those lines into `Shipped`.
 
 ## Benchmarks
 
-See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for BenchmarkDotNet results.
+See [docs/BENCHMARKS.md](https://github.com/pscheid92/AgeSharp/blob/main/docs/BENCHMARKS.md) for BenchmarkDotNet results.
 
 ## Feature comparison
 
-See [docs/FEATURE_COMPARISON.md](docs/FEATURE_COMPARISON.md) for a detailed comparison
+See [docs/FEATURE_COMPARISON.md](https://github.com/pscheid92/AgeSharp/blob/main/docs/FEATURE_COMPARISON.md) for a detailed comparison
 with the Go reference implementation and Rust's `rage`.
 
 ## See also
