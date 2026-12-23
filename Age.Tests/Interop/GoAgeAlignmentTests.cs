@@ -24,7 +24,7 @@ public class GoAgeAlignmentTests
         using var identity = SshIdentity.Parse(SshKeys.Ed25519Pem());
         var stanza = new Stanza("ssh-ed25519", ["AAAAAA", share], new byte[32]);
 
-        Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(stanza, new byte[FileKey.Size]));
+        Assert.Throws<AgeFormatException>(() => identity.TryUnwrap([stanza], new byte[FileKey.Size]));
     }
 
     // go-age does not check the body's length: one that is not a wrapped file key fails to
@@ -39,7 +39,7 @@ public class GoAgeAlignmentTests
         var stanza = Assert.Single(identity.Recipient.Wrap(new byte[FileKey.Size]));
         var cut = new Stanza(stanza.Type, [.. stanza.Args], stanza.Body.ToArray().AsSpan(0, Math.Min(length, 32)).ToArray().Concat(new byte[Math.Max(0, length - 32)]).ToArray());
 
-        Assert.False(identity.TryUnwrap(cut, new byte[FileKey.Size]));
+        Assert.False(identity.TryUnwrap([cut], new byte[FileKey.Size]));
     }
 
     // So a file whose first stanza is such a body still opens with the stanza after it.
@@ -50,8 +50,8 @@ public class GoAgeAlignmentTests
         var stanza = Assert.Single(identity.Recipient.Wrap(new byte[FileKey.Size]));
         var cut = new Stanza(stanza.Type, [.. stanza.Args], stanza.Body.ToArray()[..31]);
 
-        Assert.False(identity.TryUnwrap(cut, new byte[FileKey.Size]));
-        Assert.True(((IIdentity)identity).TryUnwrap(new[] { cut, stanza }, new byte[FileKey.Size]));
+        Assert.False(identity.TryUnwrap([cut], new byte[FileKey.Size]));
+        Assert.True(identity.TryUnwrap([cut, stanza], new byte[FileKey.Size]));
     }
 
     // --- Armor --------------------------------------------------------------------------------

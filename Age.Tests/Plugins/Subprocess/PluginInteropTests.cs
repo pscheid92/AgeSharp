@@ -62,7 +62,36 @@ public class PluginInteropTests
         }
     }
 
+    // The plugin runs once per file and sees every stanza, wherever its key is kept, as go-age runs
+    // it: a run per stanza would ask for a PIN again each time, and a plugin that needs several
+    // stanzas together would never have them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePlugin_RunsOncePerFile(bool inAnEncryptedIdentityFile)
+    {
+        using (PluginOnPath())
+        {
+            var (identity, recipient) = Keygen();
+            using var someoneElse = X25519Identity.Generate();
+            var file = new Recipients(someoneElse.Recipient, PluginRecipient.Parse(recipient, new Callbacks())).Encrypt(Plaintext);
+            var callbacks = new Callbacks();
+            using IIdentity key = inAnEncryptedIdentityFile
+                ? new EncryptedIdentityFile(Protect(identity), () => "pw".ToCharArray(), callbacks)
+                : PluginIdentity.Parse(identity, callbacks);
+
+            Assert.Equal(Plaintext, new Identities(key).Decrypt(file));
+            Assert.Equal(["agesharptest: unwrapping with an agesharptest key"], callbacks.Messages);
+        }
+    }
+
     // --- Helpers ------------------------------------------------------------------------------
+
+    private static byte[] Protect(string identityFile)
+    {
+        using var passphrase = new Passphrase("pw", 10);
+        return new Recipients(passphrase).Encrypt(Encoding.UTF8.GetBytes(identityFile));
+    }
 
     private static byte[] Encrypt(string client, string recipient) => client switch
     {

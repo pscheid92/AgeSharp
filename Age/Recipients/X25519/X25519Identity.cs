@@ -127,13 +127,13 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
         Recipient;
 
     /// <summary>
-    /// Unwraps the file key from an X25519 stanza into <paramref name="fileKey"/>: false for
-    /// stanzas of other types or wrapped for a different recipient.
+    /// Unwraps the file key into <paramref name="fileKey"/> from the first X25519 stanza wrapped
+    /// for this key: false if there is none.
     /// </summary>
-    /// <exception cref="AgeFormatException">The stanza claims to be X25519 but is malformed.</exception>
+    /// <exception cref="AgeFormatException">A stanza claims to be X25519 but is malformed.</exception>
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) =>
-        UnwrapInto(stanza, fileKey);
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
+        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
 
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)

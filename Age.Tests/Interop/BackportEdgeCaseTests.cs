@@ -16,7 +16,7 @@ public class BackportEdgeCaseTests
     // success: that key derives the wrong header key, and the MAC refuses it.
     private sealed class PartialKeyIdentity : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
         {
             fileKey[..15].Fill(0xAB);
             return true;

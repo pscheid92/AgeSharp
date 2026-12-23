@@ -50,8 +50,10 @@ now says why nothing matched: `StanzaTypes` lists the stanza types in the file, 
 **Custom recipients and identities.**
 - `IRecipient.Wrap` returns a list of stanzas, and a recipient with labels implements
   `IRecipientWithLabels`.
-- `IIdentity.Unwrap`, which returned the file key as an array, is now `TryUnwrap(stanza,
-  Span<byte> fileKey)`, which writes it into the caller's buffer.
+- `IIdentity.Unwrap`, which took one stanza and returned the file key as an array, is now
+  `TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)`. It is called once per file with
+  every stanza in the header, as in go-age, and writes the key into the caller's buffer. Several
+  stanzas may be of your type, for other keys, so try each.
 - An identity that knows its recipient implements `IIdentityWithRecipient`.
 
 **Plugins.** Every `IPluginCallbacks` method is now passed the plugin's name. A secret is

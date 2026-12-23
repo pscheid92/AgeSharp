@@ -126,7 +126,7 @@ public class IncorrectPassphraseTests
 
     private sealed class LockedIdentity : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) =>
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
             throw new AgeIncorrectPassphraseException("my key's passphrase is wrong");
     }
 

@@ -497,7 +497,7 @@ public class AgePluginProtocolTests
     {
         public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) => [new Stanza("frood", [], [1])];
 
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) => false;
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => false;
     }
 
     private sealed class Asking(Action ask) : IRecipient
@@ -511,7 +511,7 @@ public class AgePluginProtocolTests
 
     private sealed class AskingIdentity(Action ask) : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
         {
             ask();
             return false;

@@ -113,7 +113,7 @@ internal static class Targets
                 if (recipient is PluginRecipient)
                     continue;
                 var opened = new byte[FileKey.Length];
-                if (!((IIdentity)file).TryUnwrap(recipient.Wrap(FileKey), opened) || !opened.AsSpan().SequenceEqual(FileKey))
+                if (!file.TryUnwrap(recipient.Wrap(FileKey), opened) || !opened.AsSpan().SequenceEqual(FileKey))
                     throw new Finding("round trip", $"the file does not open what its recipient {recipient} wraps");
             }
         });

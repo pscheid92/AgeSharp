@@ -472,11 +472,18 @@ public class MyRecipient : IRecipient
 
 public class MyIdentity : IIdentity
 {
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        // Called for each stanza in the file's header. If the stanza is
-        // yours, write the 16-byte file key into fileKey and return true;
-        // otherwise return false.
+        // Called once per file, with every stanza in its header. Several
+        // may be of your type, for other keys, so try each.
+        foreach (var stanza in stanzas)
+        {
+            // Unwrap the stanza using your custom scheme. If it is for this
+            // key, write the 16-byte file key into fileKey and return true.
+            if (stanza.Type == "MyType" && TryOpen(stanza, fileKey))
+                return true;
+        }
+
         return false;
     }
 }

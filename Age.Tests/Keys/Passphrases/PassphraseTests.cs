@@ -95,7 +95,7 @@ public class PassphraseTests
         passphrase.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => passphrase.Wrap(new byte[16]));
-        Assert.Throws<ObjectDisposedException>(() => passphrase.TryUnwrap(stanza, new byte[16]));
+        Assert.Throws<ObjectDisposedException>(() => passphrase.TryUnwrap([stanza], new byte[16]));
     }
 
     // A stanza of another type is not the passphrase's, disposed or not.
@@ -105,7 +105,7 @@ public class PassphraseTests
         var passphrase = new Passphrase("pw");
         passphrase.Dispose();
 
-        Assert.False(passphrase.TryUnwrap(new Stanza("X25519", ["arg"], new byte[32]), new byte[16]));
+        Assert.False(passphrase.TryUnwrap([new Stanza("X25519", ["arg"], new byte[32])], new byte[16]));
     }
 
     // The work factor is decimal digits with no leading zero, as the spec's ABNF has it.
@@ -119,7 +119,7 @@ public class PassphraseTests
         using var passphrase = new Passphrase("pw");
         var stanza = new Stanza("scrypt", ["AAAAAAAAAAAAAAAAAAAAAA", workFactor], new byte[32]);
 
-        var ex = Assert.Throws<AgeFormatException>(() => passphrase.TryUnwrap(stanza, new byte[16]));
+        var ex = Assert.Throws<AgeFormatException>(() => passphrase.TryUnwrap([stanza], new byte[16]));
         Assert.Contains("invalid scrypt work factor", ex.Message, StringComparison.Ordinal);
     }
 
@@ -143,14 +143,14 @@ public class PassphraseTests
         using var wrong = new Passphrase("wrong");
         var stanza = AgeHeader.Read(new MemoryStream(new Recipients(right).Encrypt(Plaintext))).Stanzas[0];
 
-        Assert.False(wrong.TryUnwrap(stanza, new byte[16]));
+        Assert.False(wrong.TryUnwrap([stanza], new byte[16]));
     }
 
     private sealed class PromptingIdentity : IIdentity
     {
         public int Asked { get; private set; }
 
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
         {
             Asked++;
             return false;

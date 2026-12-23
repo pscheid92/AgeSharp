@@ -109,7 +109,7 @@ public class EncryptedSshKeyTests
     {
         using var identity = EncryptedSshIdentity.Parse(Key(protectedKey), NeverAsked);
 
-        var ex = Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(new Stanza(type, [], new byte[32]), new byte[FileKey.Size]));
+        var ex = Assert.Throws<AgeFormatException>(() => identity.TryUnwrap([new Stanza(type, [], new byte[32])], new byte[FileKey.Size]));
 
         Assert.Contains(type, ex.Message);
     }

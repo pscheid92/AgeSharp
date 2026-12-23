@@ -157,9 +157,9 @@ public class PluginFramingTests
 
     private sealed class Recording(List<Stanza> seen) : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
         {
-            seen.Add(stanza);
+            seen.AddRange(stanzas);
             return false;
         }
     }

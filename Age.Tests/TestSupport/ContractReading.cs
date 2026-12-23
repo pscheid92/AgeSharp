@@ -14,11 +14,8 @@ internal static class ContractReading
         Assert.Single(recipient.Wrap(fileKey));
 
     /// <summary>The file key the identity unwraps from the stanza, or null if it declines.</summary>
-    public static byte[]? UnwrapOrNull(this IIdentity identity, Stanza stanza)
-    {
-        var fileKey = new byte[16];
-        return identity.TryUnwrap(stanza, fileKey) ? fileKey : null;
-    }
+    public static byte[]? UnwrapOrNull(this IIdentity identity, Stanza stanza) =>
+        identity.UnwrapOrNull([stanza]);
 
     /// <summary>The file key the identity unwraps from any of the stanzas, or null if it declines.</summary>
     public static byte[]? UnwrapOrNull(this IIdentity identity, IReadOnlyList<Stanza> stanzas)

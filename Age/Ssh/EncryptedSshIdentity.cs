@@ -78,10 +78,10 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     }
 
     /// <summary>
-    /// Tries to unwrap the file key from an SSH stanza. Returns false, without asking for the
-    /// passphrase, for stanzas of other types or addressed to a different SSH key.
+    /// Unwraps the file key into <paramref name="fileKey"/> from the first stanza addressed to
+    /// this SSH key: false, without asking for the passphrase, if there is none.
     /// </summary>
-    /// <exception cref="AgeFormatException">The stanza is of this key's type but has no arguments, or is addressed to this key but is malformed.</exception>
+    /// <exception cref="AgeFormatException">A stanza is of this key's type but has no arguments, or is addressed to this key but is malformed.</exception>
     /// <exception cref="AgeIncorrectPassphraseException">The passphrase is wrong (or the key's encrypted section is damaged, which OpenSSH cannot tell apart).</exception>
     /// <exception cref="AgeException">
     /// The key cannot be decrypted here (its cipher, KDF or round count, or a browser
@@ -95,7 +95,10 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     /// The identity stays locked while the passphrase source runs: other threads using it wait,
     /// and the source must not itself decrypt with this identity.
     /// </remarks>
-    public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
+        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+
+    private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
     {
         ArgumentNullException.ThrowIfNull(stanza);
 
@@ -144,7 +147,8 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
                 _unlocked = unlocked;
             }
 
-            return _unlocked.TryUnwrap(stanza, fileKey);
+            // Only the stanza with our tag: one with another key's tag is not checked further.
+            return _unlocked.TryUnwrap([stanza], fileKey);
         }
     }
 

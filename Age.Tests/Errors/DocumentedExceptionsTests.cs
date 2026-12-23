@@ -59,13 +59,12 @@ public class DocumentedExceptionsTests
 
     [Theory]
     [MemberData(nameof(EveryIdentity))]
-    public void AnIdentityGivenANullStanza_ThrowsArgumentNullException(string which, Func<IIdentity> make)
+    public void AnIdentityGivenNull_ThrowsArgumentNullException(string which, Func<IIdentity> make)
     {
         Assert.True(which.Length > 0);
         using var identity = make();
 
-        Assert.Throws<ArgumentNullException>(() => identity.TryUnwrap((Stanza)null!, new byte[FileKey.Size]));
-        Assert.Throws<ArgumentNullException>(() => identity.TryUnwrap((IReadOnlyList<Stanza>)null!, new byte[FileKey.Size]));
+        Assert.Throws<ArgumentNullException>(() => identity.TryUnwrap(null!, new byte[FileKey.Size]));
     }
 
     // --- a small RSA key is refused where it would be used, as go-age refuses it ----------------
@@ -129,7 +128,7 @@ public class DocumentedExceptionsTests
         var stanza = new Stanza("ssh-rsa", [Base64Unpadded.Encode(SHA256.HashData(wire).AsSpan(0, 4))], oaep.ProcessBlock(fileKey, 0, fileKey.Length));
 
         var unwrapped = new byte[FileKey.Size];
-        Assert.True(identity.TryUnwrap(stanza, unwrapped));
+        Assert.True(identity.TryUnwrap([stanza], unwrapped));
         Assert.Equal(fileKey, unwrapped);
         Assert.Equal(1, asked);
     }

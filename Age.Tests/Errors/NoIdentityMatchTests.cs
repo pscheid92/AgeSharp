@@ -137,7 +137,7 @@ public class NoIdentityMatchTests
     {
         public IRecipient Recipient { get; } = new TextRecipient(text);
 
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) => false;
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => false;
     }
 
     private sealed class TextRecipient(string? text) : IRecipient
@@ -220,14 +220,14 @@ public class NoIdentityMatchTests
 
     private sealed class CustomIdentity : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) => false;
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => false;
     }
 
     private sealed class LeakyIdentity : IIdentity
     {
         public const string Secret = "super-secret-material";
 
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) => false;
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => false;
 
         public override string ToString() => Secret;
     }
@@ -236,6 +236,6 @@ public class NoIdentityMatchTests
     {
         public IRecipient Recipient => throw new InvalidOperationException("no recipient");
 
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) => false;
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => false;
     }
 }

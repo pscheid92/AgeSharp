@@ -2,7 +2,7 @@ namespace AgeSharp;
 
 /// <summary>
 /// Recovers a file key from an age header's stanzas. Implement this to add a custom identity
-/// type; most implementations write only <see cref="TryUnwrap(Stanza, Span{byte})"/>.
+/// type.
 /// </summary>
 /// <remarks>
 /// <see cref="IDisposable"/> is a base so that an identity held through this interface, as
@@ -25,38 +25,29 @@ public interface IIdentity : IDisposable
 
     /// <summary>
     /// Writes the file key into <paramref name="fileKey"/> and returns true, or returns false if
-    /// the stanza is addressed to a different identity.
+    /// no stanza is addressed to this identity.
     /// </summary>
-    /// <param name="stanza">A recipient stanza from the header.</param>
+    /// <param name="stanzas">
+    /// Every stanza in the file's header, in order. Several may be of your type but for other
+    /// keys, so try each.
+    /// </param>
     /// <param name="fileKey">
     /// Exactly 16 bytes, supplied and owned by the caller. Fill it only when returning true.
     /// </param>
     /// <remarks>
+    /// Called once per file, as in go-age, so an identity that asks the user for something need
+    /// ask only once, and one that needs several stanzas together has them. An identity that
+    /// wraps another passes the whole list on.
+    /// <para>
     /// The caller supplies the buffer, so no ownership crosses this boundary and neither side
     /// has a copy of the key to forget to clear.
+    /// </para>
     /// <para>
-    /// Returning false must stay cheap and must not throw: decryption tries every identity
-    /// against every stanza, so declining is the common case. Throw only when the stanza is
-    /// addressed to this identity and is malformed.
+    /// Returning false must stay cheap and must not throw: decryption tries every identity, so
+    /// declining is the common case. Throw only when a stanza is addressed to this identity and
+    /// is malformed.
     /// </para>
     /// </remarks>
-    /// <exception cref="AgeFormatException">The stanza is addressed to this identity but is malformed.</exception>
-    bool TryUnwrap(Stanza stanza, Span<byte> fileKey);
-
-    /// <summary>
-    /// Tries each stanza in turn. Override only for a protocol that must see every stanza at
-    /// once, as a plugin does.
-    /// </summary>
-    bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
-    {
-        ArgumentNullException.ThrowIfNull(stanzas);
-
-        foreach (var stanza in stanzas)
-        {
-            if (TryUnwrap(stanza, fileKey))
-                return true;
-        }
-
-        return false;
-    }
+    /// <exception cref="AgeFormatException">A stanza is addressed to this identity but is malformed.</exception>
+    bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey);
 }

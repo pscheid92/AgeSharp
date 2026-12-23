@@ -109,7 +109,7 @@ public class RecipientIdentityContractTests
         var stanza = Assert.Single(identity.Recipient.Wrap(fileKey));
         var buffer = new byte[FileKeySize];
 
-        Assert.True(identity.TryUnwrap(stanza, buffer));
+        Assert.True(identity.TryUnwrap([stanza], buffer));
         Assert.Equal(fileKey, buffer);
     }
 
@@ -121,7 +121,7 @@ public class RecipientIdentityContractTests
         var stanza = Assert.Single(someoneElse.Recipient.Wrap(new byte[FileKeySize]));
         var buffer = Enumerable.Repeat((byte)0xAA, FileKeySize).ToArray();
 
-        Assert.False(identity.TryUnwrap(stanza, buffer));
+        Assert.False(identity.TryUnwrap([stanza], buffer));
         Assert.All(buffer, b => Assert.Equal(0xAA, b));
     }
 
@@ -151,7 +151,7 @@ public class RecipientIdentityContractTests
             if (type == "ssh-ed25519")
                 stanza = new Stanza(stanza.Type, [Tag(identity), .. stanza.Args.Skip(1)], stanza.Body.ToArray());
 
-            Assert.False(identity.TryUnwrap(stanza, buffer));
+            Assert.False(identity.TryUnwrap([stanza], buffer));
             Assert.All(buffer, b => Assert.Equal(0xAA, b));
         }
     }
@@ -166,23 +166,38 @@ public class RecipientIdentityContractTests
         var stanza = new Stanza("any", [], []);
 
         foreach (var identity in new IIdentity[] { x25519, pq, passphrase, ssh })
-            Assert.Throws<ArgumentException>(() => identity.TryUnwrap(stanza, new byte[FileKeySize - 1]));
+            Assert.Throws<ArgumentException>(() => identity.TryUnwrap([stanza], new byte[FileKeySize - 1]));
     }
 
     // An SSH stanza is only tried by the key its tag names; this gives another key's stanza ours.
     private static string Tag(IIdentity sshIdentity) =>
         Assert.Single(((IIdentityWithRecipient)sshIdentity).Recipient.Wrap(new byte[FileKeySize])).Args[0];
 
-    // Most identities implement only the single-stanza TryUnwrap; the list overload's default
-    // tries each stanza, so decryption finds the one that is theirs.
+    // As in go-age: an identity that asks the user for something need ask only once, and one that
+    // needs several stanzas together has them.
     [Fact]
-    public void ACustomIdentity_NeedsOnlyTheSingleStanzaTryUnwrap()
+    public void AnIdentity_IsAskedOncePerFile_WithEveryStanzaInOrder()
     {
         using var inner = X25519Identity.Generate();
         using var someoneElse = X25519Identity.Generate();
         var ciphertext = Encrypt(someoneElse.Recipient, inner.Recipient);
+        var identity = new RecordingIdentity(inner);
 
-        Assert.Equal(Plaintext, Decrypt(ciphertext, new SingleStanzaIdentity(inner)));
+        Assert.Equal(Plaintext, Decrypt(ciphertext, identity));
+        Assert.Equal(
+            AgeHeader.Read(new MemoryStream(ciphertext)).Stanzas.Select(s => s.Args[0]),
+            Assert.Single(identity.Asked).Select(s => s.Args[0]));
+    }
+
+    // A file may be for several keys of one type: an identity tries each stanza of its type, not
+    // only the first.
+    [Theory]
+    [MemberData(nameof(IdentitiesWithRecipients))]
+    public void AnIdentity_FindsItsStanza_AfterAnotherOfItsType(string kind)
+    {
+        using var identity = Assert.IsAssignableFrom<IIdentityWithRecipient>(Identity(kind));
+
+        Assert.Equal(Plaintext, Decrypt(Encrypt(SomeoneElses(kind), identity.Recipient), identity));
     }
 
     // Held through the interface, as parsing returns it, an identity can be using-scoped without
@@ -190,7 +205,7 @@ public class RecipientIdentityContractTests
     [Fact]
     public void AnIdentity_IsDisposableThroughTheInterface()
     {
-        using IIdentity identity = new SingleStanzaIdentity(X25519Identity.Generate());
+        using IIdentity identity = new RecordingIdentity(X25519Identity.Generate());
 
         Assert.IsAssignableFrom<IDisposable>(identity);
     }
@@ -217,6 +232,15 @@ public class RecipientIdentityContractTests
         "SSH RSA" => SshIdentity.Parse(SshKey("rsa_plain")),
         "protected SSH" => SshIdentity.Parse(SshKey("ed25519_aes256gcm"), () => "hunter2".ToCharArray()),
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    // Another key's recipient, of the same type as the identity of that kind.
+    private static IRecipient SomeoneElses(string kind) => kind switch
+    {
+        "X25519" => X25519Identity.Generate().Recipient,
+        "ML-KEM-768-X25519" => MlKem768X25519Identity.Generate().Recipient,
+        "SSH RSA" => Recipients.ParseOne(SshKey("rsa_other.pub").Trim()),
+        _ => Recipients.ParseOne("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJQGjgPbMDwrhAEaWNKLdSIHAxiKJDtMCmLj7Zeg844"),
     };
 
     // --- Helpers ------------------------------------------------------------------------------
@@ -253,9 +277,16 @@ public class RecipientIdentityContractTests
         public LabelledStanzas WrapWithLabels(ReadOnlySpan<byte> fileKey) => default;
     }
 
-    private sealed class SingleStanzaIdentity(X25519Identity inner) : IIdentity
+    /// <summary>The identity it wraps, recording what each call was given.</summary>
+    private sealed class RecordingIdentity(X25519Identity inner) : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey) => inner.TryUnwrap(stanza, fileKey);
+        public List<IReadOnlyList<Stanza>> Asked { get; } = [];
+
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
+        {
+            Asked.Add(stanzas);
+            return inner.TryUnwrap(stanzas, fileKey);
+        }
     }
 
     private static string SshKey(string name) =>

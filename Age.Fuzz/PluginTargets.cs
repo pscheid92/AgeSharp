@@ -104,10 +104,10 @@ internal static class PluginTargets
 
     private sealed class TalkingIdentity(AgePlugin plugin, IIdentity inner) : IIdentity
     {
-        public bool TryUnwrap(Stanza stanza, Span<byte> fileKey)
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
         {
             _ = plugin.RequestSecret("a secret");
-            return inner.TryUnwrap(stanza, fileKey);
+            return inner.TryUnwrap(stanzas, fileKey);
         }
     }
 

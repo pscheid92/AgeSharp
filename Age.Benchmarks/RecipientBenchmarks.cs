@@ -12,11 +12,11 @@ public class RecipientBenchmarks
 
     private X25519Identity _x25519Identity = null!;
     private X25519Recipient _x25519Recipient = null!;
-    private Stanza _x25519Stanza = null!;
+    private IReadOnlyList<Stanza> _x25519Stanzas = null!;
 
     private MlKem768X25519Identity _mlKemIdentity = null!;
     private MlKem768X25519Recipient _mlKemRecipient = null!;
-    private Stanza _mlKemStanza = null!;
+    private IReadOnlyList<Stanza> _mlKemStanzas = null!;
 
     // Tagged recipients are encryption-only (decryption is a hardware plugin's job), so only
     // Wrap is measured. The keys are go-age's age-plugin-tagtest recipients.
@@ -28,7 +28,7 @@ public class RecipientBenchmarks
     private MlKem768P256TagRecipient _mlKemP256TagRecipient = null!;
 
     private Passphrase _scryptRecipient = null!;
-    private Stanza _scryptStanza = null!;
+    private IReadOnlyList<Stanza> _scryptStanzas = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -38,12 +38,12 @@ public class RecipientBenchmarks
         // X25519
         _x25519Identity = X25519Identity.Generate();
         _x25519Recipient = _x25519Identity.Recipient;
-        _x25519Stanza = _x25519Recipient.Wrap(_fileKey)[0];
+        _x25519Stanzas = _x25519Recipient.Wrap(_fileKey);
 
         // ML-KEM-768-X25519
         _mlKemIdentity = MlKem768X25519Identity.Generate();
         _mlKemRecipient = _mlKemIdentity.Recipient;
-        _mlKemStanza = _mlKemRecipient.Wrap(_fileKey)[0];
+        _mlKemStanzas = _mlKemRecipient.Wrap(_fileKey);
 
         // Tagged
         _p256TagRecipient = P256TagRecipient.Parse(P256Tag);
@@ -51,7 +51,7 @@ public class RecipientBenchmarks
 
         // scrypt (workFactor: 10 to keep benchmarks fast)
         _scryptRecipient = new Passphrase("benchmark-passphrase", workFactor: 10);
-        _scryptStanza = _scryptRecipient.Wrap(_fileKey)[0];
+        _scryptStanzas = _scryptRecipient.Wrap(_fileKey);
     }
 
     [GlobalCleanup]
@@ -65,13 +65,13 @@ public class RecipientBenchmarks
     public IReadOnlyList<Stanza> X25519Wrap() => _x25519Recipient.Wrap(_fileKey);
 
     [Benchmark]
-    public bool X25519Unwrap() => _x25519Identity.TryUnwrap(_x25519Stanza, _unwrapped);
+    public bool X25519Unwrap() => _x25519Identity.TryUnwrap(_x25519Stanzas, _unwrapped);
 
     [Benchmark]
     public IReadOnlyList<Stanza> MlKem768X25519Wrap() => _mlKemRecipient.Wrap(_fileKey);
 
     [Benchmark]
-    public bool MlKem768X25519Unwrap() => _mlKemIdentity.TryUnwrap(_mlKemStanza, _unwrapped);
+    public bool MlKem768X25519Unwrap() => _mlKemIdentity.TryUnwrap(_mlKemStanzas, _unwrapped);
 
     [Benchmark]
     public IReadOnlyList<Stanza> P256TagWrap() => _p256TagRecipient.Wrap(_fileKey);
@@ -83,5 +83,5 @@ public class RecipientBenchmarks
     public IReadOnlyList<Stanza> ScryptWrap() => _scryptRecipient.Wrap(_fileKey);
 
     [Benchmark]
-    public bool ScryptUnwrap() => ((IIdentity)_scryptRecipient).TryUnwrap(_scryptStanza, _unwrapped);
+    public bool ScryptUnwrap() => _scryptRecipient.TryUnwrap(_scryptStanzas, _unwrapped);
 }

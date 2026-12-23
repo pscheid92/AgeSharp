@@ -29,3 +29,21 @@ AgeSharp.NoIdentityMatchException.IsIncorrectPassphrase.get -> bool
 *REMOVED*static AgeSharp.SshRsaRecipient.Parse(string! authorizedKeysLine) -> AgeSharp.SshRsaRecipient!
 static AgeSharp.SshEd25519Recipient.Parse(string! authorizedKeys) -> AgeSharp.SshEd25519Recipient!
 static AgeSharp.SshRsaRecipient.Parse(string! authorizedKeys) -> AgeSharp.SshRsaRecipient!
+*REMOVED*AgeSharp.IIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.EncryptedIdentityFile.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.EncryptedSshIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.FileKeyIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.MlKem768X25519Identity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.Passphrase.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.SshEd25519Identity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.SshRsaIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.X25519Identity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+*REMOVED*AgeSharp.PluginIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.EncryptedIdentityFile.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+AgeSharp.EncryptedSshIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+AgeSharp.FileKeyIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+AgeSharp.MlKem768X25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+AgeSharp.Passphrase.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+AgeSharp.SshEd25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+AgeSharp.SshRsaIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
+AgeSharp.X25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool

@@ -21,8 +21,7 @@ namespace AgeSharp;
 /// A bare <c>byte[]</c> cannot carry that guarantee — every site had to remember a
 /// <c>try/finally</c>, and the ones that forgot leaked keys. Recipients and identities
 /// see the key only as a span: <see cref="IRecipient.Wrap"/> reads it, and
-/// <see cref="IIdentity.TryUnwrap(Stanza, Span{byte})"/> writes it into the
-/// buffer this owns.
+/// <see cref="IIdentity.TryUnwrap"/> writes it into the buffer this owns.
 /// <para>
 /// Handing a file key out is a low-level operation most users do not need. Whoever holds one
 /// can read the one file it belongs to, and nothing else; keeping track of which file that is,
@@ -89,6 +88,23 @@ public sealed class FileKey : IDisposable
 
         key.Dispose();
         return null;
+    }
+
+    /// <summary>
+    /// Tries the stanzas in turn, until one gives the file key: for a key type that opens each
+    /// stanza by itself, as all but a plugin's do. go-age's <c>multiUnwrap</c>.
+    /// </summary>
+    internal static bool TryEach(IReadOnlyList<Stanza> stanzas, Func<Stanza, Span<byte>, bool> unwrap, Span<byte> into)
+    {
+        ArgumentNullException.ThrowIfNull(stanzas);
+
+        foreach (var stanza in stanzas)
+        {
+            if (unwrap(stanza, into))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>The buffer an identity writes a file key into must be <see cref="Size"/> bytes.</summary>
