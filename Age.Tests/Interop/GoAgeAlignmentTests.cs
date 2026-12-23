@@ -71,11 +71,7 @@ public class GoAgeAlignmentTests
         Assert.Throws<AgeFormatException>(() => Armor.Decode(new MemoryStream(indented), new MemoryStream()));
 
         using var pushed = new MemoryStream();
-        Assert.Throws<AgeFormatException>(() =>
-        {
-            using var writer = new Identities(key).DecryptWriter(pushed);
-            writer.Write(indented);
-        });
+        Assert.Throws<AgeFormatException>(() => new Identities(key).Decrypt(writer => writer.Write(indented), pushed));
     }
 
     // --- Bech32 -------------------------------------------------------------------------------

@@ -46,7 +46,8 @@ public class StanzaLimitOnWriteTests
         { "Encrypt(streams)", (to, a, _) => to.Encrypt(new MemoryStream(Plaintext), a) },
         { "EncryptAsync", (to, a, _) => to.EncryptAsync(new MemoryStream(Plaintext), a).GetAwaiter().GetResult() },
         { "EncryptReader", (to, _, _) => to.EncryptReader(new MemoryStream(Plaintext)) },
-        { "EncryptWriter", (to, a, _) => to.EncryptWriter(a) },
+        { "Encrypt(function)", (to, a, _) => to.Encrypt(writer => writer.Write(Plaintext), a) },
+        { "EncryptAsync(function)", (to, a, _) => to.EncryptAsync((writer, _) => writer.WriteAsync(Plaintext).AsTask(), a).GetAwaiter().GetResult() },
         { "EncryptDetached", (to, a, b) => to.EncryptDetached(new MemoryStream(Plaintext), a, b) },
         { "EncryptDetachedAsync", (to, a, b) => to.EncryptDetachedAsync(new MemoryStream(Plaintext), a, b).GetAwaiter().GetResult() },
     };

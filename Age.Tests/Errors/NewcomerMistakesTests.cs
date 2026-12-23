@@ -243,17 +243,22 @@ public class NewcomerMistakesTests
     }
 
     [Fact]
-    public void AnEncryptWriterNeverDisposed_LeavesAFileThatSaysSo()
+    public void AFileLeftByEncryptingThatFailedEarly_SaysItEndsAfterItsHeader()
     {
         using var identity = X25519Identity.Generate();
         var file = new MemoryStream();
-        var writer = new Recipients(identity.Recipient).EncryptWriter(file);
-        writer.Write("x"u8);
-        writer.Flush();
+
+        static void Fail(Stream writer)
+        {
+            writer.Write("x"u8);
+            throw new IOException();
+        }
+
+        Assert.Throws<IOException>(() => new Recipients(identity.Recipient).Encrypt(Fail, file));
 
         var ex = Assert.Throws<AgeAuthenticationException>(() => new Identities(identity).Decrypt(file.ToArray()));
 
-        Assert.Contains("an encrypting writer finishes the file only when disposed", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("the file ends after its header", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

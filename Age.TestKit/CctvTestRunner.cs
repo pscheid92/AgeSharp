@@ -27,7 +27,7 @@ public class CctvTestRunner
                 continue;
             // Every vector every way: from a seekable stream; from a pipe, which armor detection
             // must handle by reading ahead rather than seeking; from a pipe asynchronously, where
-            // every read and write is awaited; and pushed into a writer, in pieces, both ways.
+            // every read and write is awaited; and pushed by a function, in pieces, both ways.
             foreach (var way in Enum.GetValues<AgeUnderTest.Decryption>())
                 yield return new object[] { name, file, way.ToString() };
         }

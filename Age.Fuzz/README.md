@@ -29,7 +29,7 @@ dotnet run -c Release --project Age.Fuzz -- replay decrypt /path/to/<hash>.bin
 |---|---|---|---|
 | `header` | `AgeHeader.Read` | `AgeFormatException` | |
 | `armor` | `Armor.Decode` | `AgeFormatException` | |
-| `decrypt` | `Identities.Decrypt`, `DecryptReader` (seekable and piped), `DecryptWriter` | `AgeException` | The four ways agree: the same plaintext, or failures of the same type |
+| `decrypt` | `Identities.Decrypt` (of bytes, and pushed by a function), `DecryptReader` (seekable and piped) | `AgeException` | The four ways agree: the same plaintext, or failures of the same type |
 | `identities` | `Identities.Parse` | `FormatException` | Each identity opens what its own recipient wraps |
 | `recipients` | `Recipients.Parse` | `FormatException` | What parses encrypts |
 | `ssh` | `SshIdentity.Parse` (passphrase `hunter2`) | `FormatException` | A key the passphrase opens opens what its recipient wraps |
@@ -38,7 +38,7 @@ dotnet run -c Release --project Age.Fuzz -- replay decrypt /path/to/<hash>.bin
 | `plugin` | `AgePlugin.Run`, reading what a client sent | (none) | It ends with one of its exit codes |
 | `plugin-client` | `PluginRecipient` and `PluginIdentity` reading what a plugin answered | `AgePluginException` | |
 
-The pipe and the writer in `decrypt` take the input in sizes drawn from it, so chunk, line and
+The pipe and the function in `decrypt` take the input in sizes drawn from it, so chunk, line and
 armor boundaries fall in every place. The plugin's recipients and identities talk to the user (a
 message, a confirmation, a value, a secret), so those exchanges are fuzzed too. An input still
 running after ten seconds is a finding (`hang`); its worker then starts again.
@@ -56,7 +56,7 @@ Others are generated at startup:
 
 `corpus/<target>/` keeps inputs by hand. `corpus/decrypt/header-and-nonce-without-payload` is a
 file that ends after its nonce. Only the comparison between the four decrypt paths notices a
-writer that accepts it, which is how this fuzzer was checked.
+pushed `Decrypt` that accepts it, which is how this fuzzer was checked.
 
 ## Mutations
 
@@ -79,5 +79,5 @@ Before this was checked in, five bugs were planted in the library and all five w
 - a wrong exception type in the Bech32 decoder;
 - a wrong exception type in the plugin client;
 - a plugin exit code out of range;
-- a `DecryptWriter` that accepted a missing payload;
-- a `DecryptWriter` that failed a cut-off nonce with another exception type than the other three paths.
+- a pushed `Decrypt` that accepted a missing payload;
+- a pushed `Decrypt` that failed a cut-off nonce with another exception type than the other three paths.

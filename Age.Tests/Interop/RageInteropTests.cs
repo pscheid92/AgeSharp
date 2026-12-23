@@ -55,7 +55,7 @@ public class RageInteropTests
     // Every other way of decrypting (async over a pipe, the two writers, the seekable reader)
     // on files rage wrote, at the chunk boundaries.
     public static IEnumerable<object[]> DecryptionWays() =>
-        from way in new[] { "PipeAsync", "Writer", "WriterAsync", "Seekable", "SeekableAsync" }
+        from way in new[] { "PipeAsync", "Pushed", "PushedAsync", "Seekable", "SeekableAsync" }
         from size in new[] { 0, 65536, 65537 }
         from armored in new[] { false, true }
         select new object[] { way, size, armored };
@@ -77,7 +77,7 @@ public class RageInteropTests
     // Every other way of encrypting (async, the two writers), judged by rage at the chunk
     // boundaries.
     public static IEnumerable<object[]> EncryptionWays() =>
-        from way in new[] { "StreamAsync", "Writer", "WriterAsync" }
+        from way in new[] { "StreamAsync", "Pushed", "PushedAsync" }
         from size in new[] { 0, 65536, 65537 }
         from armored in new[] { false, true }
         select new object[] { way, size, armored };

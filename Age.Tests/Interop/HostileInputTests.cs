@@ -118,21 +118,17 @@ public class HostileInputTests(ITestOutputHelper output)
             await using var reader = await with.DecryptReaderAsync(new MemoryStream(f));
             await reader.CopyToAsync(Stream.Null);
         }),
-        ("the writer", f =>
+        ("Decrypt, pushed", f =>
         {
-            using (var writer = with.DecryptWriter(Stream.Null))
+            with.Decrypt(writer =>
             {
                 for (var at = 0; at < f.Length; at += 997)
                     writer.Write(f, at, Math.Min(997, f.Length - at));
-            }
+            }, Stream.Null);
 
             return Task.CompletedTask;
         }),
-        ("the async writer", async f =>
-        {
-            await using var writer = with.DecryptWriter(Stream.Null);
-            await writer.WriteAsync(f);
-        }),
+        ("DecryptAsync, pushed", f => with.DecryptAsync(async (writer, _) => await writer.WriteAsync(f), Stream.Null)),
         ("DecryptDetached", f =>
         {
             with.DecryptDetached(new MemoryStream(f), new MemoryStream(f), Stream.Null);

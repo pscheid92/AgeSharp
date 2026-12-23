@@ -39,10 +39,10 @@ internal static class StreamEncryption
 
     /// <summary>
     /// The error for a file that ends with its header: no payload at all, not even the empty
-    /// final chunk an empty file has. A writer that was never disposed leaves one.
+    /// final chunk an empty file has. Encrypting that failed early leaves one.
     /// </summary>
     internal static AgeAuthenticationException EmptyPayload() =>
-        new("payload is empty: the file ends after its header (an encrypting writer finishes the file only when disposed)");
+        new("payload is empty: the file ends after its header");
 
     private static void MakeNonce(long counter, bool isFinal, Span<byte> nonce)
     {

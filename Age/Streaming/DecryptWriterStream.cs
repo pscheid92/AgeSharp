@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using AgeSharp.Format.Armor;
 using AgeSharp.Format.Headers;
@@ -14,16 +13,15 @@ namespace AgeSharp.Streaming;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A full chunk is held back until a further byte proves it is not the last. Only disposing says
+/// A full chunk is held back until a further byte proves it is not the last. Only completing says
 /// the input has ended, so that is where a truncated file, or one that never got past its header,
 /// is reported.
 /// </para>
 /// <para>
-/// Fail-stop: once a write has thrown, every later write throws the same exception, and disposing
-/// finishes nothing and throws nothing more. After a failure the next chunk boundary is unknown.
+/// After a failure the next chunk boundary is unknown, so nothing more is taken.
 /// </para>
 /// </remarks>
-internal sealed class DecryptWriterStream(Stream destination, Identities identities, AgeDecryptOptions options) : Stream
+internal sealed class DecryptWriterStream(Stream destination, Identities identities, AgeDecryptOptions options) : PushStream(destination)
 {
     private const int HoldSize = StreamEncryption.EncryptedChunkSize + 1;
 
@@ -61,61 +59,26 @@ internal sealed class DecryptWriterStream(Stream destination, Identities identit
     private long _counter;
 
     private End _end = End.Draining;
-    private bool _disposed;
-    private ExceptionDispatchInfo? _failure;
 
-    public override void Write(byte[] buffer, int offset, int count) =>
-        Write(buffer.AsSpan(offset, count));
-
-    public override void Write(ReadOnlySpan<byte> buffer)
+    protected override void WriteCore(ReadOnlySpan<byte> buffer)
     {
-        ThrowIfUnusable();
-
-        try
-        {
-            while (Advance(ref buffer))
-                destination.Write(_plaintext!, 0, _plaintextLength);
-        }
-        catch (Exception ex)
-        {
-            _failure = ExceptionDispatchInfo.Capture(ex);
-            throw;
-        }
+        while (Advance(ref buffer))
+            Destination.Write(_plaintext!, 0, _plaintextLength);
     }
 
-    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    protected override async ValueTask WriteCoreAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken)
     {
-        ThrowIfUnusable();
-
-        try
+        while (true)
         {
-            while (true)
-            {
-                var span = buffer.Span;
-                var ready = Advance(ref span);
-                buffer = buffer[(buffer.Length - span.Length)..];
+            var span = buffer.Span;
+            var ready = Advance(ref span);
+            buffer = buffer[(buffer.Length - span.Length)..];
 
-                if (!ready)
-                    return;
+            if (!ready)
+                return;
 
-                await destination.WriteAsync(_plaintext.AsMemory(0, _plaintextLength), cancellationToken).ConfigureAwait(false);
-            }
+            await Destination.WriteAsync(_plaintext.AsMemory(0, _plaintextLength), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex)
-        {
-            // Cancellation included: the destination may have taken part of a chunk.
-            _failure = ExceptionDispatchInfo.Capture(ex);
-            throw;
-        }
-    }
-
-    private void ThrowIfUnusable()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _failure?.Throw();
     }
 
     /// <summary>
@@ -377,56 +340,21 @@ internal sealed class DecryptWriterStream(Stream destination, Identities identit
         DecryptChunk(isFinal: true);
     }
 
-    // Disposing ends the input: it decrypts and writes the final chunk, and throws if the file is
-    // truncated or malformed at its end. After a failed write it finishes nothing.
-    protected override void Dispose(bool disposing)
+    // The end of the input: decrypts and writes the final chunk, and throws if the file is
+    // truncated or malformed at its end.
+    protected override void Complete()
     {
-        if (_disposed)
-        {
-            base.Dispose(disposing);
-            return;
-        }
-
-        _disposed = true;
-
-        try
-        {
-            if (_failure is null)
-            {
-                while (FinishNext())
-                    destination.Write(_plaintext!, 0, _plaintextLength);
-            }
-        }
-        finally
-        {
-            Release();
-            base.Dispose(disposing);
-        }
+        while (FinishNext())
+            Destination.Write(_plaintext!, 0, _plaintextLength);
     }
 
-    public override async ValueTask DisposeAsync()
+    protected override async ValueTask CompleteAsync(CancellationToken cancellationToken)
     {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-
-        try
-        {
-            if (_failure is null)
-            {
-                while (FinishNext())
-                    await destination.WriteAsync(_plaintext.AsMemory(0, _plaintextLength)).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            Release();
-            GC.SuppressFinalize(this);
-        }
+        while (FinishNext())
+            await Destination.WriteAsync(_plaintext.AsMemory(0, _plaintextLength), cancellationToken).ConfigureAwait(false);
     }
 
-    private void Release()
+    protected override void Clear()
     {
         _fileKey?.Dispose();
         _payloadKey?.Dispose();
@@ -444,31 +372,4 @@ internal sealed class DecryptWriterStream(Stream destination, Identities identit
             _hold = null;
         }
     }
-
-    public override bool CanRead => false;
-    public override bool CanSeek => false;
-    public override bool CanWrite => true;
-    public override long Length => throw new NotSupportedException();
-
-    public override long Position
-    {
-        get => throw new NotSupportedException();
-        set => throw new NotSupportedException();
-    }
-
-    public override void Flush()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        destination.Flush();
-    }
-
-    public override Task FlushAsync(CancellationToken cancellationToken)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return destination.FlushAsync(cancellationToken);
-    }
-
-    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
 }

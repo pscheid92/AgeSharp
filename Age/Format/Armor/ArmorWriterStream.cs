@@ -4,8 +4,8 @@ namespace AgeSharp.Format.Armor;
 
 /// <summary>
 /// The push half of armoring: bytes written to it reach <c>destination</c> as ASCII armor, in the
-/// same lines <see cref="ArmorStream"/> produces. Disposing writes the last line and the end
-/// marker; the destination stays open.
+/// same lines <see cref="ArmorStream"/> produces. <see cref="Finish"/> writes the last line and the
+/// end marker; the destination stays open.
 /// </summary>
 internal sealed class ArmorWriterStream(Stream destination) : Stream
 {
