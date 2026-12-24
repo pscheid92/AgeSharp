@@ -126,11 +126,36 @@ public class GoAgeParsingTests
             ("ssh-rsa type over ssh-ed25519 key data", $"ssh-rsa {good.Split(' ')[1]}"),
         ];
 
-        foreach (var (name, line) in refused)
+        foreach (var (name, line) in refused.Concat(DsaKeys()))
         {
             yield return (name, line);
             yield return ($"{name}, then ssh-ed25519 key", $"{line}\n{good}");
         }
+    }
+
+    // x/crypto reads one size of DSA key, with p of 1024 bits and q of 160, and asks that g and y
+    // lie between 0 and p. BouncyCastle reads all sizes and asks that y to the power of q is 1
+    // modulo p instead: with these p and q, a y of 2 is, and one of 3 is not.
+    private static IEnumerable<(string Name, string Line)> DsaKeys()
+    {
+        var one = System.Numerics.BigInteger.One;
+        var p = (one << 1024) - 1;
+        var q = one << 159;
+
+        yield return ("ssh-dss key", DsaLine(p, q, 2, 3));
+        yield return ("ssh-dss key with a p of 2048 bits", DsaLine((one << 2048) - 1, q, 2, 2));
+        yield return ("ssh-dss key with a q of 161 bits", DsaLine(p, q * 2, 2, 2));
+        yield return ("ssh-dss key with a g of 0", DsaLine(p, q, 0, 2));
+        yield return ("ssh-dss key with a g of p", DsaLine(p, q, p, 2));
+        yield return ("ssh-dss key with a y of 0", DsaLine(p, q, 2, 0));
+        yield return ("ssh-dss key with a y of p", DsaLine(p, q, 2, p));
+        yield return ("ssh-dss key with a number too many", DsaLine(p, q, 2, 2, 2));
+    }
+
+    private static string DsaLine(params System.Numerics.BigInteger[] numbers)
+    {
+        byte[] wire = [.. Field("ssh-dss"u8.ToArray()), .. numbers.SelectMany(number => Field(number.ToByteArray(isBigEndian: true)))];
+        return $"ssh-dss {Convert.ToBase64String(wire)}";
     }
 
     private static string RsaLine(long exponent, byte[] modulus)

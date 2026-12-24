@@ -44,6 +44,21 @@ public class SshParsingErrorTests
         Assert.Throws<FormatException>(() => Recipients.ParseOne(line));
     }
 
+    // Refused for its type, before BouncyCastle checks the numbers: that takes seconds when they
+    // are large, and here finds a y that is not in the group.
+    [Theory]
+    [InlineData("ssh-rsa")]
+    [InlineData("ssh-ed25519")]
+    public void ParseSshRecipient_DsaKeyUnderAnotherType_IsRefusedForItsType(string type)
+    {
+        int[] pqgy = [7, 3, 2, 3];
+        byte[] wire = [.. Field("ssh-dss"u8.ToArray()), .. pqgy.SelectMany(number => Field(Mpint(number)))];
+
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne($"{type} {Convert.ToBase64String(wire)}"));
+
+        Assert.Equal($"authorized_keys line says {type}, but its key data is another key type", ex.Message);
+    }
+
     [Fact]
     public void RsaRecipientParse_UnderMinimumSize_ThrowsFormatException() =>
         Assert.Throws<FormatException>(() => AgeSharp.SshRsaRecipient.Parse($"ssh-rsa {Wire(Rsa1024)}"));
