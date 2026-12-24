@@ -1,0 +1,38 @@
+name: Fuzz
+
+on:
+  pull_request:
+    branches: [main]
+  # Every night on main, for longer. A run started by hand is a long one too.
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  # Every target of Age.Fuzz at once: a minute each on a pull request, fifteen minutes otherwise.
+  # Linux only, because the parsers are the same code on every OS. A finding fails the job.
+  # Not a job of test.yml, which publish.yml runs too: random inputs should not decide on a release.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Fuzz
+        env:
+          FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && 60 || 900 }}
+        run: dotnet run -c Release --project Age.Fuzz -- run --seconds "$FUZZ_SECONDS" --out "$RUNNER_TEMP/fuzz"
+
+      # Each input that failed, and what happened. Age.Fuzz/README.md says how to replay one.
+      - name: Upload the findings
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: findings
+          path: ${{ runner.temp }}/fuzz
