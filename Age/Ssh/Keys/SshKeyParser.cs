@@ -155,10 +155,11 @@ internal static class SshKeyParser
 
     // By x/crypto's rules (parseDSA), for the one size of DSA key SSH has. BouncyCastle reads any
     // size and raises y to the power of q: ten seconds for a line of 5 kB, and more for a longer one.
+    // Go counts a number's bits without its sign, and does not ask that q is positive.
     private static bool IsDsaKey(ReadOnlySpan<byte> wireBytes) =>
         TryReadString(ref wireBytes, out _)
         && TryReadNumber(ref wireBytes, out var p) && p.BitLength == 1024
-        && TryReadNumber(ref wireBytes, out var q) && q.BitLength == 160
+        && TryReadNumber(ref wireBytes, out var q) && q.Abs().BitLength == 160
         && TryReadNumber(ref wireBytes, out var g) && g.SignValue > 0 && g.CompareTo(p) < 0
         && TryReadNumber(ref wireBytes, out var y) && y.SignValue > 0 && y.CompareTo(p) < 0
         && wireBytes.IsEmpty;
