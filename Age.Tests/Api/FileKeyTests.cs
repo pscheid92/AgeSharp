@@ -99,8 +99,8 @@ public class FileKeyTests
     public void AFileKeyIs16Bytes()
     {
         Assert.Equal(16, FileKey.Size);
-        Assert.Throws<ArgumentException>(() => FileKey.From(new byte[15]));
-        Assert.Throws<ArgumentException>(() => FileKey.From(new byte[17]));
+        Assert.StartsWith("a file key is 16 bytes, got 15", Assert.Throws<ArgumentException>(() => FileKey.From(new byte[15])).Message);
+        Assert.StartsWith("a file key is 16 bytes, got 17", Assert.Throws<ArgumentException>(() => FileKey.From(new byte[17])).Message);
     }
 
     [Fact]
@@ -110,11 +110,13 @@ public class FileKeyTests
         var key = FileKey.From(bytes);
         Array.Clear(bytes);
 
-        Assert.Equal(Enumerable.Range(1, 16).Select(i => (byte)i), key.Bytes.ToArray());
+        var held = key.Bytes;
+        Assert.Equal(Enumerable.Range(1, 16).Select(i => (byte)i), held.ToArray());
 
         key.Dispose();
         key.Dispose();
         Assert.Throws<ObjectDisposedException>(() => key.Bytes.Length);
+        Assert.Equal(new byte[16], held.ToArray());
     }
 
     [Fact]
@@ -141,7 +143,23 @@ public class FileKeyTests
 
         Assert.Throws<ArgumentNullException>(() => new FileKeyIdentity(null!));
         Assert.Throws<ObjectDisposedException>(() => new FileKeyIdentity(disposed));
-        Assert.Throws<ArgumentException>(() => identity.TryUnwrap([new Stanza("any", [], [])], new byte[15]));
+        var ex = Assert.Throws<ArgumentException>(() => identity.TryUnwrap([new Stanza("any", [], [])], new byte[15]));
+        Assert.StartsWith("the file key buffer must be 16 bytes, got 15", ex.Message);
+    }
+
+    // An RSA stanza holds as many bytes as its writer put in, and a plugin answers with as many
+    // as it likes.
+    [Theory]
+    [InlineData(15)]
+    [InlineData(17)]
+    public void AnUnwrappedKeyOfAnotherSize_IsRefused(int size)
+    {
+        using var identity = SshRsaIdentity.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", "rsa_plain")));
+        var stanzas = identity.Recipient.Wrap(new byte[size]);
+
+        var ex = Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(stanzas, new byte[FileKey.Size]));
+
+        Assert.Equal($"file key must be 16 bytes, got {size}", ex.Message);
     }
 
     [Fact]
@@ -149,7 +167,7 @@ public class FileKeyTests
     {
         using var alice = X25519Identity.Generate();
         var header = AgeHeader.Read(new MemoryStream(new Recipients(alice.Recipient).Encrypt(Plaintext)));
-        var set = Identities.Parse(alice.ToSecretString());
+        var set = new Identities(alice);
         set.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => set.UnwrapFileKey(header));

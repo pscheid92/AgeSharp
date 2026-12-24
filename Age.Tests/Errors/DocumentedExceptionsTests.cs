@@ -46,6 +46,61 @@ public class DocumentedExceptionsTests
         Assert.Throws<ArgumentNullException>(parse);
     }
 
+    private static readonly X25519Identity Alice = X25519Identity.Generate();
+    private static readonly Recipients To = new(Alice.Recipient);
+    private static readonly Identities With = new(Alice);
+    private const Stream None = null!;
+
+    private static Stream Empty => new MemoryStream();
+
+    public static TheoryData<string, string, Func<Task>> MethodsGivenNull => new()
+    {
+        { "Encrypt", "plaintext", Sync(() => To.Encrypt(None, Empty)) },
+        { "Encrypt", "ciphertext", Sync(() => To.Encrypt(Empty, None)) },
+        { "Encrypt, written", "ciphertext", Sync(() => To.Encrypt(_ => { }, None)) },
+        { "EncryptAsync", "plaintext", () => To.EncryptAsync(None, Empty) },
+        { "EncryptAsync", "ciphertext", () => To.EncryptAsync(Empty, None) },
+        { "EncryptAsync, written", "ciphertext", () => To.EncryptAsync((_, _) => Task.CompletedTask, None) },
+        { "EncryptReader", "plaintext", Sync(() => To.EncryptReader(None)) },
+        { "EncryptDetached", "plaintext", Sync(() => To.EncryptDetached(None, Empty, Empty)) },
+        { "EncryptDetached", "header", Sync(() => To.EncryptDetached(Empty, None, Empty)) },
+        { "EncryptDetached", "payload", Sync(() => To.EncryptDetached(Empty, Empty, None)) },
+        { "EncryptDetachedAsync", "plaintext", () => To.EncryptDetachedAsync(None, Empty, Empty) },
+        { "EncryptDetachedAsync", "header", () => To.EncryptDetachedAsync(Empty, None, Empty) },
+        { "EncryptDetachedAsync", "payload", () => To.EncryptDetachedAsync(Empty, Empty, None) },
+        { "Decrypt", "ciphertext", Sync(() => With.Decrypt(None, Empty)) },
+        { "Decrypt", "plaintext", Sync(() => With.Decrypt(Empty, None)) },
+        { "Decrypt, written", "plaintext", Sync(() => With.Decrypt(_ => { }, None)) },
+        { "DecryptAsync", "ciphertext", () => With.DecryptAsync(None, Empty) },
+        { "DecryptAsync", "plaintext", () => With.DecryptAsync(Empty, None) },
+        { "DecryptAsync, written", "plaintext", () => With.DecryptAsync((_, _) => Task.CompletedTask, None) },
+        { "DecryptReader", "ciphertext", Sync(() => With.DecryptReader(None)) },
+        { "DecryptReaderAsync", "ciphertext", () => With.DecryptReaderAsync(None).AsTask() },
+        { "DecryptDetached", "header", Sync(() => With.DecryptDetached(None, Empty, Empty)) },
+        { "DecryptDetached", "payload", Sync(() => With.DecryptDetached(Empty, None, Empty)) },
+        { "DecryptDetached", "plaintext", Sync(() => With.DecryptDetached(Empty, Empty, None)) },
+        { "DecryptDetachedAsync", "header", () => With.DecryptDetachedAsync(None, Empty, Empty) },
+        { "DecryptDetachedAsync", "payload", () => With.DecryptDetachedAsync(Empty, None, Empty) },
+        { "DecryptDetachedAsync", "plaintext", () => With.DecryptDetachedAsync(Empty, Empty, None) },
+        { "UnwrapFileKey", "header", Sync(() => With.UnwrapFileKey(null!)) },
+    };
+
+    // By the name of the parameter, so before anything is read or written: a copy to a null stream
+    // fails too, but only once the header is out.
+    [Theory]
+    [MemberData(nameof(MethodsGivenNull))]
+    public async Task AMethodGivenNull_SaysWhichArgumentItIs(string method, string parameter, Func<Task> call)
+    {
+        _ = method;
+        await Assert.ThrowsAsync<ArgumentNullException>(parameter, call);
+    }
+
+    private static Func<Task> Sync(Action call) => () =>
+    {
+        call();
+        return Task.CompletedTask;
+    };
+
     public static TheoryData<string, Func<IIdentity>> EveryIdentity => new()
     {
         { "X25519", X25519Identity.Generate },

@@ -50,17 +50,24 @@ public class Base64UnpaddedTests
         Assert.Contains("non-canonical", ex.Message);
     }
 
-    [Fact]
-    public void Invalid_Characters_Rejected()
+    [Theory]
+    [InlineData("@@@@")]
+    [InlineData("AAAAA")] // no number of bytes has 5 characters
+    [InlineData("AAAA    ")] // .NET's decoder passes over whitespace
+    public void Invalid_Characters_Rejected(string text)
     {
-        Assert.Throws<FormatException>(() => Base64Unpadded.Decode("@@@@"));
+        var ex = Assert.Throws<FormatException>(() => Base64Unpadded.Decode(text));
+        Assert.Equal("invalid base64 input", ex.Message);
     }
 
-    [Fact]
-    public void Encode_Large_Data_Uses_Heap_Buffer()
+    // More than 256 characters go on the heap. A stanza's argument may be as long as a header, and
+    // that much on the stack would end the process.
+    [Theory]
+    [InlineData(200)]
+    [InlineData(1_000_000)]
+    public void Encode_Large_Data_Uses_Heap_Buffer(int length)
     {
-        // > 256 chars of base64 output triggers the heap-allocated path
-        var data = new byte[200];
+        var data = new byte[length];
         new Random(42).NextBytes(data);
         var encoded = Base64Unpadded.Encode(data);
         var decoded = Base64Unpadded.Decode(encoded);
@@ -134,23 +141,23 @@ public class Bech32Tests
         "an84characterslonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1569pvx",
     ];
 
-    public static TheoryData<string> Bip173Invalid =>
-    [
-        "split1checkupstagehandshakeupstreamerranterredcaperred2y9e2w",
-        "s lit1checkupstagehandshakeupstreamerranterredcaperredp8hs2p",
-        "split1cheo2y9e2w",
-        "split1a2y9w",
-        "1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
-        "spl\u007Ft1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
-        "pzry9x0s0muk",
-        "1pzry9x0s0muk",
-        "x1b4n0q5v",
-        "li1dgmt3",
-        "de1lg7wt\u00FF",
-        "A1G7SGD8",
-        "10a06t8",
-        "1qzzfhee",
-    ];
+    public static TheoryData<string, string> Bip173Invalid => new()
+    {
+        { "split1checkupstagehandshakeupstreamerranterredcaperred2y9e2w", "invalid bech32 checksum" },
+        { "s lit1checkupstagehandshakeupstreamerranterredcaperredp8hs2p", "character U+0020 is not printable ASCII" },
+        { "split1cheo2y9e2w", "invalid bech32 character: o" },
+        { "split1a2y9w", "separator not found or invalid position" },
+        { "1checkupstagehandshakeupstreamerranterredcaperred2y9e3w", "separator not found or invalid position" },
+        { "spl\u007Ft1checkupstagehandshakeupstreamerranterredcaperred2y9e3w", "character U+007F is not printable ASCII" },
+        { "pzry9x0s0muk", "separator not found or invalid position" },
+        { "1pzry9x0s0muk", "separator not found or invalid position" },
+        { "x1b4n0q5v", "invalid bech32 character: b" },
+        { "li1dgmt3", "separator not found or invalid position" },
+        { "de1lg7wt\u00FF", "character U+00FF is not printable ASCII" },
+        { "A1G7SGD8", "invalid bech32 checksum" },
+        { "10a06t8", "separator not found or invalid position" },
+        { "1qzzfhee", "separator not found or invalid position" },
+    };
 
     [Theory]
     [MemberData(nameof(Bip173Valid))]
@@ -175,9 +182,33 @@ public class Bech32Tests
 
     [Theory]
     [MemberData(nameof(Bip173Invalid))]
-    public void Bip173InvalidString_IsRejected(string invalid)
+    public void Bip173InvalidString_IsRejected(string invalid, string why)
     {
-        Assert.Throws<FormatException>(() => Bech32.Decode(invalid));
+        var ex = Assert.Throws<FormatException>(() => Bech32.Decode(invalid));
+
+        Assert.EndsWith(why, ex.Message, StringComparison.Ordinal);
+    }
+
+    // BIP-173: a prefix is made of characters 33 to 126, and a string of one case. Every letter
+    // of the alphabet is given the other case in turn, in a prefix that holds them all.
+    [Fact]
+    public void ThePrefix_IsPrintable_AndOfOneCase()
+    {
+        const string prefix = "!abcdefghijklmnopqrstuvwxyz~";
+        var lower = Bech32.Encode(prefix, [1, 2, 3]);
+        var upper = lower.ToUpperInvariant();
+
+        Assert.Equal(prefix, Bech32.Decode(lower).Hrp);
+        Assert.Equal(prefix, Bech32.Decode(upper).Hrp);
+
+        for (var i = 1; i < prefix.Length - 1; i++)
+        {
+            foreach (var mixed in new[] { lower[..i] + upper[i] + lower[(i + 1)..], upper[..i] + lower[i] + upper[(i + 1)..] })
+            {
+                var ex = Assert.Throws<FormatException>(() => Bech32.Decode(mixed));
+                Assert.Equal("invalid bech32 string: mixed case", ex.Message);
+            }
+        }
     }
 
     // go-age's TestDecodeShortDataPart: short data parts, some with U+212A KELVIN SIGN.
@@ -1179,7 +1210,9 @@ public class PassphraseStanzaTests
 {
     [Theory]
     [InlineData("1", true, 1)]
+    [InlineData("9", true, 9)]
     [InlineData("18", true, 18)]
+    [InlineData("19", true, 19)]
     [InlineData("20", true, 20)]
     public void ValidateWorkFactor_Valid_Values(string input, bool expectedValid, int expectedValue)
     {
@@ -1194,6 +1227,7 @@ public class PassphraseStanzaTests
     [InlineData("")]
     [InlineData("-1")]
     [InlineData("abc")]
+    [InlineData("18 ")]
     public void ValidateWorkFactor_Invalid_Values(string input)
     {
         Assert.False(Passphrase.ValidateWorkFactor(input, out _));
@@ -1229,6 +1263,7 @@ public class PassphraseStanzaTests
     [InlineData(1)]
     [InlineData(18)]
     [InlineData(20)]
+    [InlineData(22)]
     public void Constructor_Accepts_InRange_WorkFactor(int workFactor)
     {
         _ = new Passphrase("password", workFactor);

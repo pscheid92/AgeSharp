@@ -45,30 +45,67 @@ public class PlaintextResidueTests
         Assert.DoesNotContain(destination.SourceArrays, HoldsPlaintext);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DecryptReader_Copy_LeavesNoPlaintextInTheBuffersItWritesFrom(bool async)
+    [Fact]
+    public void Decrypt_Written_LeavesNoPlaintextInTheBuffersItWritesFrom()
     {
         using var identity = X25519Identity.Generate();
         var ciphertext = Encrypt(MarkedPlaintext(), identity.Recipient);
 
         var destination = new RecordingStream();
-        using (var decrypted = new Identities(identity).DecryptReader(new MemoryStream(ciphertext)))
+        new Identities(identity).Decrypt(file => file.Write(ciphertext), destination);
+
+        Assert.Equal(MarkedPlaintext(), destination.Received);
+        Assert.False(destination.SawAnEarlierChunk);
+        Assert.DoesNotContain(destination.SourceArrays, HoldsPlaintext);
+    }
+
+    // DecryptReader reads a pipe and a seekable file through two different streams.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task DecryptReader_Copy_LeavesNoPlaintextInTheBuffersItWritesFrom(bool pipe, bool async)
+    {
+        using var identity = X25519Identity.Generate();
+        var ciphertext = Encrypt(MarkedPlaintext(), identity.Recipient);
+
+        var destination = new RecordingStream();
+        using (var decrypted = new Identities(identity).DecryptReader(Source(ciphertext, pipe)))
             await Copy(decrypted, destination, async);
 
         Assert.Equal(MarkedPlaintext(), destination.Received);
+        Assert.False(destination.SawAnEarlierChunk);
+        Assert.DoesNotContain(destination.SourceArrays, HoldsPlaintext);
+    }
+
+    // The disk is full, say: the chunk that could not be written is cleared all the same.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DecryptReader_CopyThatFails_LeavesNoPlaintextInTheBuffersItWritesFrom(bool pipe)
+    {
+        using var identity = X25519Identity.Generate();
+        var ciphertext = Encrypt(MarkedPlaintext(), identity.Recipient);
+
+        var destination = new RecordingStream { IsFull = true };
+        using (var decrypted = new Identities(identity).DecryptReader(Source(ciphertext, pipe)))
+            Assert.Throws<IOException>(() => decrypted.CopyTo(destination));
+
+        Assert.Single(destination.SourceArrays);
         Assert.DoesNotContain(destination.SourceArrays, HoldsPlaintext);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DecryptReader_Copy_AfterPartialRead_DeliversTheRest(bool async)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task DecryptReader_Copy_AfterPartialRead_DeliversTheRest(bool pipe, bool async)
     {
         using var identity = X25519Identity.Generate();
         var plaintext = MarkedPlaintext();
-        using var decrypted = new Identities(identity).DecryptReader(new MemoryStream(Encrypt(plaintext, identity.Recipient)));
+        using var decrypted = new Identities(identity).DecryptReader(Source(Encrypt(plaintext, identity.Recipient), pipe));
 
         var head = new byte[10];
         decrypted.ReadExactly(head);
@@ -134,6 +171,25 @@ public class PlaintextResidueTests
         Assert.Equal(stream.Length, stream.Position);
     }
 
+    // What is encrypted is read into a buffer of the library's, which only disposing clears.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EncryptReader_Disposed_LeavesNoPlaintextInTheBuffersItReadInto(bool armored)
+    {
+        using var identity = X25519Identity.Generate();
+        var plaintext = new RecordingSource(MarkedPlaintext());
+
+        await using (var encrypted = new Recipients(identity.Recipient).EncryptReader(plaintext, new AgeEncryptOptions { Armor = armored }))
+            await encrypted.CopyToAsync(Stream.Null);
+
+        Assert.NotEmpty(plaintext.Buffers);
+        Assert.DoesNotContain(plaintext.Buffers, buffer => HoldsPlaintext(buffer.ToArray()));
+    }
+
+    private static Stream Source(byte[] file, bool pipe) =>
+        pipe ? new NonSeekableStream(new MemoryStream(file)) : new MemoryStream(file);
+
     private static Task Copy(Stream source, Stream destination, bool async)
     {
         if (async)
@@ -162,6 +218,18 @@ public class PlaintextResidueTests
     private static bool HoldsPlaintext(byte[] array) =>
         array.AsSpan().IndexOf(Marker) >= 0;
 
+    /// <summary>A source that keeps the buffers it is asked to read into, to inspect later.</summary>
+    private sealed class RecordingSource(byte[] contents) : MemoryStream(contents)
+    {
+        public List<Memory<byte>> Buffers { get; } = [];
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Buffers.Add(buffer);
+            return base.ReadAsync(buffer, cancellationToken);
+        }
+    }
+
     /// <summary>
     /// A destination that, like many hand-written streams, overrides only the array overload of
     /// Write — so span and async writes reach it through Stream's own plumbing and are recorded
@@ -173,6 +241,10 @@ public class PlaintextResidueTests
 
         public List<byte[]> SourceArrays { get; } = [];
         public byte[] Received => _received.ToArray();
+        public bool IsFull { get; init; }
+
+        // Whether a shorter chunk ever came in an array that still held the rest of a longer one.
+        public bool SawAnEarlierChunk { get; private set; }
 
         public override void Write(byte[] buffer, int offset, int count)
         {
@@ -181,6 +253,10 @@ public class PlaintextResidueTests
                 if (!SourceArrays.Contains(buffer))
                     SourceArrays.Add(buffer);
 
+                if (IsFull)
+                    throw new IOException("no space left on device");
+
+                SawAnEarlierChunk |= HoldsPlaintext(buffer[(offset + count)..]);
                 _received.Write(buffer, offset, count);
             }
         }

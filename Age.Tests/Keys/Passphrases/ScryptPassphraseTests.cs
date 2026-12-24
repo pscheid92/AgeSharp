@@ -21,7 +21,7 @@ public class ScryptPassphraseTests
     {
         using var output = new MemoryStream();
 
-        var ex = Assert.Throws<ArgumentException>(() =>
+        var ex = Assert.Throws<ArgumentException>("passphrase", () =>
             new Recipients(new Passphrase("", workFactor: 10)).Encrypt(new MemoryStream("plaintext"u8.ToArray()), output));
 
         Assert.Contains("empty", ex.Message);

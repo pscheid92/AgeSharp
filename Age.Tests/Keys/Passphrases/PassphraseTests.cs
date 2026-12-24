@@ -43,15 +43,16 @@ public class PassphraseTests
     [InlineData(23)]
     public void AWorkFactorOtherReadersRefuse_IsRefused(int workFactor)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw", workFactor));
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw", workFactor));
+        Assert.Contains("must be between 1 and 22", ex.Message, StringComparison.Ordinal);
         Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw".AsSpan(), workFactor));
     }
 
     [Fact]
     public void ANullPassphrase_IsRefused()
     {
-        Assert.Throws<ArgumentNullException>(() => new Passphrase((string)null!));
-        Assert.Throws<ArgumentNullException>(() => new Passphrase((string)null!, 10));
+        Assert.Throws<ArgumentNullException>("passphrase", () => new Passphrase((string)null!));
+        Assert.Throws<ArgumentNullException>("passphrase", () => new Passphrase((string)null!, 10));
     }
 
     [Fact]
@@ -81,7 +82,18 @@ public class PassphraseTests
     [InlineData(31)]
     public void AMaximumOutOfRange_IsRefused(int maximum)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw") { MaxWorkFactor = maximum });
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw") { MaxWorkFactor = maximum });
+        Assert.Contains("must be between 1 and 30", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void AMaximumInRange_IsTaken(int maximum)
+    {
+        using var passphrase = new Passphrase("pw") { MaxWorkFactor = maximum };
+
+        Assert.Equal(maximum, passphrase.MaxWorkFactor);
     }
 
     [Fact]

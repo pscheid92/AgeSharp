@@ -34,6 +34,7 @@ public class WriterTests
         new Recipients(alice.Recipient).Encrypt(writer => WriteInPieces(writer, plaintext, 1000), file, new AgeEncryptOptions { Armor = armor });
         new Identities(alice).Decrypt(writer => WriteInPieces(writer, file.ToArray(), 777), output);
 
+        Assert.Equal(armor, AgeHeader.Read(new MemoryStream(file.ToArray())).IsArmored);
         Assert.Equal(plaintext, output.ToArray());
         Assert.Equal(plaintext, new Identities(alice).Decrypt(file.ToArray()));
     }
@@ -228,11 +229,13 @@ public class WriterTests
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext(3 * Chunk));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new Recipients(alice.Recipient).EncryptAsync((writer, cancellationToken) =>
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new Recipients(alice.Recipient).EncryptAsync((writer, cancellationToken) =>
         {
             _ = writer.WriteAsync(Plaintext(3 * Chunk), cancellationToken).AsTask();
             return Task.CompletedTask;
         }, new StalledStream()));
+
+        Assert.StartsWith("a write to this stream is still running: await each one", ex.Message, StringComparison.Ordinal);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => new Identities(alice).DecryptAsync((writer, cancellationToken) =>
         {
@@ -320,7 +323,7 @@ public class WriterTests
     }
 
     [Fact]
-    public void TheArmorWriter_OnlyWrites()
+    public async Task TheArmorWriter_OnlyWrites()
     {
         var writer = new ArmorWriterStream(new MemoryStream());
 
@@ -337,6 +340,7 @@ public class WriterTests
 
         writer.Dispose();
         Assert.Throws<ObjectDisposedException>(() => writer.Write([1]));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await writer.WriteAsync(new byte[1]));
     }
 
     [Fact]
@@ -482,8 +486,16 @@ public class WriterTests
         var kept = new List<Stream>();
         var file = new MemoryStream();
 
+        Task KeepAsync(Stream writer, CancellationToken cancellationToken)
+        {
+            kept.Add(writer);
+            return Task.CompletedTask;
+        }
+
         new Recipients(alice.Recipient).Encrypt(kept.Add, file);
+        await new Recipients(alice.Recipient).EncryptAsync(KeepAsync, file);
         Assert.Throws<AgeFormatException>(() => new Identities(alice).Decrypt(kept.Add, new MemoryStream()));
+        await Assert.ThrowsAsync<AgeFormatException>(() => new Identities(alice).DecryptAsync(KeepAsync, new MemoryStream()));
         var length = file.Length;
 
         foreach (var writer in kept)
@@ -495,8 +507,31 @@ public class WriterTests
             await writer.DisposeAsync();
         }
 
-        Assert.Equal(2, kept.Count);
+        Assert.Equal(4, kept.Count);
         Assert.Equal(length, file.Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFlush_ReachesTheDestination(bool armor)
+    {
+        using var alice = X25519Identity.Generate();
+        var (to, with, options) = (new Recipients(alice.Recipient), new Identities(alice), new AgeEncryptOptions { Armor = armor });
+        var file = to.Encrypt([], options);
+        var destination = new CountingFlushes();
+
+        to.Encrypt(writer => writer.Flush(), destination, options);
+        Assert.Equal(1, destination.Flushes);
+
+        await to.EncryptAsync((writer, _) => writer.FlushAsync(), destination, options);
+        Assert.Equal(2, destination.Flushes);
+
+        with.Decrypt(writer => { writer.Write(file); writer.Flush(); }, destination);
+        Assert.Equal(3, destination.Flushes);
+
+        await with.DecryptAsync(async (writer, _) => { await writer.WriteAsync(file); await writer.FlushAsync(); }, destination);
+        Assert.Equal(4, destination.Flushes);
     }
 
     // A failed write may have lost plaintext the destination never took; the file is not finished.
@@ -645,17 +680,52 @@ public class WriterTests
         Assert.Same(first, last);
     }
 
+    // A destination may come into existence with the first write to it, so there is one.
     [Fact]
-    public void AnEmptyPlaintext_StillReachesTheDestination()
+    public async Task AnEmptyPlaintext_StillReachesTheDestination()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt([]);
-        var output = new FailingStream(failAt: long.MaxValue);
 
-        new Identities(alice).Decrypt(writer => writer.Write(file), output);
+        foreach (var (way, decrypt) in DecryptingTo(new Identities(alice)))
+        {
+            var output = new FailingStream(failAt: long.MaxValue);
+            await decrypt(file, output);
 
-        Assert.Equal(1, output.Writes);
+            Assert.True(output.Writes == 1, $"{way}: {output.Writes} writes");
+        }
     }
+
+    // As documented: plaintext is written as it is authenticated, also from a file that can be
+    // read from any position, whose end could be checked first.
+    [Fact]
+    public async Task AFileDamagedPartway_LeavesWhatCameBefore()
+    {
+        using var alice = X25519Identity.Generate();
+        var plaintext = Plaintext(2 * Chunk);
+        var file = new Recipients(alice.Recipient).Encrypt(plaintext);
+        file[^1] ^= 1;
+
+        foreach (var (way, decrypt) in DecryptingTo(new Identities(alice)))
+        {
+            var output = new MemoryStream();
+            await Assert.ThrowsAsync<AgeAuthenticationException>(() => decrypt(file, output));
+
+            Assert.True(output.ToArray().AsSpan().SequenceEqual(plaintext.AsSpan(0, Chunk)), $"{way}: {output.Length} bytes");
+        }
+    }
+
+    // Every way to decrypt a file to a stream. A header ends where its payload starts, so the
+    // detached ones can take both from one file.
+    private static (string Way, Func<byte[], Stream, Task> Decrypt)[] DecryptingTo(Identities with) =>
+    [
+        ("Decrypt", (file, to) => { with.Decrypt(new MemoryStream(file), to); return Task.CompletedTask; }),
+        ("DecryptAsync", (file, to) => with.DecryptAsync(new MemoryStream(file), to)),
+        ("Decrypt, pushed", (file, to) => { with.Decrypt(writer => writer.Write(file), to); return Task.CompletedTask; }),
+        ("DecryptAsync, pushed", (file, to) => with.DecryptAsync(async (writer, _) => await writer.WriteAsync(file), to)),
+        ("DecryptDetached", (file, to) => { var both = new MemoryStream(file); with.DecryptDetached(both, both, to); return Task.CompletedTask; }),
+        ("DecryptDetachedAsync", (file, to) => { var both = new MemoryStream(file); return with.DecryptDetachedAsync(both, both, to); }),
+    ];
 
     [Fact]
     public void RequiringArmor_IsHonoured()
@@ -770,6 +840,19 @@ public class WriterTests
             cancellationToken.ThrowIfCancellationRequested();
             Write(buffer.Span);
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CountingFlushes : MemoryStream
+    {
+        public int Flushes { get; private set; }
+
+        public override void Flush() => Flushes++;
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            Flush();
+            return Task.CompletedTask;
         }
     }
 

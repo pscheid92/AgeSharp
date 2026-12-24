@@ -120,12 +120,16 @@ public class HeaderAndArmorTests
     }
 
     [Fact]
-    public void ArmoringNothing_GivesTheMarkersAlone()
+    public async Task ArmoringNothing_GivesTheMarkersAlone()
     {
         var armored = new MemoryStream();
         Armor.Encode(new MemoryStream(), armored);
 
+        var armoredAsync = new MemoryStream();
+        await Armor.EncodeAsync(new AsyncOnlyStream(new MemoryStream()), new AsyncOnlyStream(armoredAsync));
+
         Assert.Equal("-----BEGIN AGE ENCRYPTED FILE-----\n-----END AGE ENCRYPTED FILE-----\n", Encoding.ASCII.GetString(armored.ToArray()));
+        Assert.Equal(armored.ToArray(), armoredAsync.ToArray());
     }
 
     [Fact]
@@ -134,8 +138,14 @@ public class HeaderAndArmorTests
         using var alice = X25519Identity.Generate();
         var binary = new Recipients(alice.Recipient).Encrypt(Plaintext);
 
-        Assert.Throws<AgeFormatException>(() => Armor.Decode(new MemoryStream(binary), new MemoryStream()));
-        await Assert.ThrowsAsync<AgeFormatException>(() => Armor.DecodeAsync(new MemoryStream(binary), new MemoryStream()));
+        foreach (var (input, error) in new[] { (binary, "expected begin marker, got: \"age-encryption.org/v1\""), ([], "empty armored data") })
+        {
+            var ex = Assert.Throws<AgeFormatException>(() => Armor.Decode(new MemoryStream(input), new MemoryStream()));
+            Assert.Equal(error, ex.Message);
+
+            ex = await Assert.ThrowsAsync<AgeFormatException>(() => Armor.DecodeAsync(new MemoryStream(input), new MemoryStream()));
+            Assert.Equal(error, ex.Message);
+        }
     }
 
     [Fact]

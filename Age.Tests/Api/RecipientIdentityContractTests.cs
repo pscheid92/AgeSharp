@@ -69,9 +69,10 @@ public class RecipientIdentityContractTests
         var b = new LabelledRecipient(identity.Recipient, "globex");
 
         var ex = Assert.Throws<AgeException>(() => Encrypt(a, b));
+        var unlabelled = Assert.Throws<AgeException>(() => Encrypt(b, identity.Recipient));
 
-        Assert.Contains("\"acme\", \"hardware\"", ex.Message);
-        Assert.Contains("\"globex\"", ex.Message);
+        Assert.Equal("cannot mix recipients with different security labels: \"acme\", \"hardware\" and \"globex\"", ex.Message);
+        Assert.Equal("cannot mix recipients with different security labels: \"globex\" and none", unlabelled.Message);
     }
 
     [Theory]
@@ -156,17 +157,31 @@ public class RecipientIdentityContractTests
         }
     }
 
-    [Fact]
-    public void EveryIdentity_RefusesABufferThatIsNotAFileKeysSize()
+    // Whatever the stanza is; a protected SSH key looks at the buffer only once a stanza is for it.
+    [Theory]
+    [InlineData("a passphrase")]
+    [InlineData("X25519")]
+    [InlineData("ML-KEM-768-X25519")]
+    [InlineData("SSH Ed25519")]
+    [InlineData("SSH RSA")]
+    public void AnIdentity_RefusesABufferThatIsNotAFileKeysSize(string kind)
     {
-        using var x25519 = X25519Identity.Generate();
-        using var pq = MlKem768X25519Identity.Generate();
-        using var passphrase = new Passphrase("pw", 10);
-        using var ssh = SshIdentity.Parse(SshKeys.Ed25519Pem());
-        var stanza = new Stanza("any", [], []);
+        using var identity = Identity(kind);
 
-        foreach (var identity in new IIdentity[] { x25519, pq, passphrase, ssh })
-            Assert.Throws<ArgumentException>(() => identity.TryUnwrap([stanza], new byte[FileKeySize - 1]));
+        var ex = Assert.Throws<ArgumentException>(() => identity.TryUnwrap([new Stanza("any", [], [])], new byte[FileKeySize - 1]));
+
+        Assert.StartsWith("the file key buffer must be 16 bytes, got 15", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a passphrase")]
+    [MemberData(nameof(IdentitiesWithRecipients))]
+    public void EveryIdentity_RefusesANullStanza(string kind)
+    {
+        using var identity = Identity(kind);
+
+        Assert.Throws<ArgumentNullException>("stanzas", () => identity.TryUnwrap(null!, new byte[FileKeySize]));
+        Assert.Throws<ArgumentNullException>("stanza", () => identity.TryUnwrap([null!], new byte[FileKeySize]));
     }
 
     // An SSH stanza is only tried by the key its tag names; this gives another key's stanza ours.
@@ -226,6 +241,7 @@ public class RecipientIdentityContractTests
 
     private static IIdentity Identity(string kind) => kind switch
     {
+        "a passphrase" => new Passphrase("pw", 10),
         "X25519" => X25519Identity.Generate(),
         "ML-KEM-768-X25519" => MlKem768X25519Identity.Generate(),
         "SSH Ed25519" => SshIdentity.Parse(SshKey("ed25519_plain")),

@@ -92,14 +92,20 @@ public class ArmoredOnAPipeTests
         var fromFile = Assert.Throws<AgeFormatException>(() => new Identities(identity).Decrypt(new MemoryStream(file), new MemoryStream()));
         var fromPipe = Assert.Throws<AgeFormatException>(() => new Identities(identity).Decrypt(new Pipe(file), new MemoryStream()));
 
+        Assert.Equal("more than 1024 bytes of whitespace before the armor header", fromFile.Message);
         Assert.Equal(fromFile.Message, fromPipe.Message);
     }
 
-    // Nothing but whitespace is not armor, and not an age file either.
-    [Fact]
-    public void OnlyWhitespace_IsNotArmor()
+    // Nothing but whitespace is not armor, and not an age file either: less of it than a begin
+    // marker is long, and more.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void OnlyWhitespace_IsNotArmor(int times)
     {
-        var header = Assert.Throws<AgeFormatException>(() => AgeHeader.Read(new Pipe("\n \n\t\n"u8.ToArray())));
+        var whitespace = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("\n \n\t\n", times)));
+
+        var header = Assert.Throws<AgeFormatException>(() => AgeHeader.Read(new Pipe(whitespace)));
 
         Assert.DoesNotContain("armor", header.Message, StringComparison.OrdinalIgnoreCase);
     }

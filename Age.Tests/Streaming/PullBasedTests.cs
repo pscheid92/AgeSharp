@@ -96,6 +96,48 @@ public class PullBasedTests
         Assert.Equal(plaintext, output.ToArray());
     }
 
+    // DecryptReader reads a pipe from start to end, and a seekable file from any position: two
+    // streams, each with its own way from one chunk to the next.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task DecryptReader_InPiecesOfAnySize(bool pipe, bool async)
+    {
+        using var identity = X25519Identity.Generate();
+        var plaintext = new byte[2 * StreamEncryption.ChunkSize + 1000];
+        new Random(42).NextBytes(plaintext);
+        var file = new Recipients(identity.Recipient).Encrypt(plaintext);
+
+        foreach (var size in new[] { 999, StreamEncryption.ChunkSize, StreamEncryption.ChunkSize + 1, plaintext.Length + 1 })
+        {
+            Stream source = new MemoryStream(file);
+            using var reader = new Identities(identity).DecryptReader(pipe ? new NonSeekableStream(source) : source);
+            var output = new MemoryStream();
+            var piece = new byte[size];
+            int read;
+
+            while ((read = async ? await reader.ReadAsync(piece) : reader.Read(piece)) > 0)
+                output.Write(piece, 0, read);
+
+            Assert.Equal(plaintext, output.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DecryptReader_CopiedToNothing_IsAnArgumentError(bool pipe)
+    {
+        using var identity = X25519Identity.Generate();
+        Stream source = new MemoryStream(new Recipients(identity.Recipient).Encrypt("nowhere to go"u8));
+        using var reader = new Identities(identity).DecryptReader(pipe ? new NonSeekableStream(source) : source);
+
+        Assert.Throws<ArgumentNullException>(() => reader.CopyTo(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => reader.CopyToAsync(null!));
+    }
+
     [Fact]
     public void LargeFile_MultiChunk()
     {
@@ -156,12 +198,14 @@ public class PullBasedTests
         Assert.Equal(plaintext, output.ToArray());
     }
 
-    [Fact]
-    public void EncryptReader_CanSeekIsFalse()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EncryptReader_CanSeekIsFalse(bool armored)
     {
         using var identity = X25519Identity.Generate();
         using var input = new MemoryStream("test"u8.ToArray());
-        using var stream = new Recipients(identity.Recipient).EncryptReader(input);
+        using var stream = new Recipients(identity.Recipient).EncryptReader(input, new AgeEncryptOptions { Armor = armored });
 
         Assert.True(stream.CanRead);
         Assert.False(stream.CanSeek);

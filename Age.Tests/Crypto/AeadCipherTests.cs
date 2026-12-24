@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using AgeSharp;
+using AgeSharp.Crypto;
 using AgeSharp.Crypto.Aead;
 using Xunit;
 
@@ -133,6 +134,37 @@ public class AeadCipherTests
         using var dec = Create(portable, key);
         Assert.Throws<AuthenticationTagMismatchException>(
             () => dec.Decrypt(nonce, ciphertext, tag, new byte[plaintext.Length]));
+    }
+
+    [Fact]
+    public void ACiphertextShorterThanItsTag_IsRefused() =>
+        Assert.False(CryptoHelper.ChaChaDecrypt(new byte[32], new byte[12], new byte[TagSize - 1], []));
+
+    // Both backends clear it themselves. The helper promises it whatever the backend does.
+    [Fact]
+    public void WhatDoesNotAuthenticate_IsNotLeftInTheCallersBuffer()
+    {
+        var plaintext = new byte[16];
+
+        Assert.False(CryptoHelper.ChaChaDecrypt(new CarelessCipher(), new byte[12], new byte[plaintext.Length + TagSize], plaintext));
+
+        Assert.All(plaintext, b => Assert.Equal(0, b));
+    }
+
+    // Writes the plaintext before it has checked the tag, and leaves it there.
+    private sealed class CarelessCipher : IAeadCipher
+    {
+        public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext, Span<byte> tag) => throw new NotSupportedException();
+
+        public void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag, Span<byte> plaintext)
+        {
+            plaintext.Fill(1);
+            throw new AuthenticationTagMismatchException();
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     // Mirrors the streaming path: one cipher instance reused for many chunks with distinct nonces.

@@ -222,6 +222,23 @@ public class EncryptedSshKeyTests
         }
     }
 
+    // The key file is whole around it, so only what reads the public key finds out.
+    [Fact]
+    public void APublicKeyCutOff_IsRefusedWhenRead()
+    {
+        var blob = BlobOf(Key("ed25519_aes256ctr"));
+        var publicKey = PublicKeyField(blob)[4..];
+
+        for (var length = 0; length < publicKey.Length; length++)
+        {
+            var pem = Pem(ReplacePublicKey(blob, [0, 0, 0, (byte)length, .. publicKey[..length]]));
+
+            var ex = Assert.Throws<FormatException>(() => EncryptedSshIdentity.Parse(pem, NeverAsked));
+
+            Assert.StartsWith(length < 4 + "ssh-ed25519".Length ? "invalid SSH public key: truncated" : "invalid ssh-ed25519 public key: ", ex.Message, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void AKeyDamagedInItsEncryptedSection_IsRefused()
     {

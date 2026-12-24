@@ -120,7 +120,9 @@ public class MlKem768X25519ConstructorTests
     [Fact]
     public void Constructor_Rejects_WrongKeySize()
     {
-        Assert.Throws<ArgumentException>(() => new MlKem768X25519Recipient(new byte[100]));
+        var ex = Assert.Throws<ArgumentException>(() => new MlKem768X25519Recipient(new byte[100]));
+
+        Assert.Equal("public key must be 1216 bytes, got 100", ex.Message);
     }
 
     [Fact]
