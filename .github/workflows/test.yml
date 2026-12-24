@@ -23,10 +23,10 @@ jobs:
       RAGE_VERSION: "0.12.1"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
 
@@ -93,7 +93,7 @@ jobs:
       # go-age read what AgeSharp wrote. It is not in go-age's release archives, so it is built from the
       # source of the same version. The tests skip without it, hence the check.
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
           cache: false
@@ -140,10 +140,15 @@ jobs:
       # branch of the executable check simply cannot execute on Linux). A Linux-only report shows
       # those lines as untested when they are in fact covered by the Windows job.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: ${{ matrix.os }}
+
+      # The build that publish.yml packs: Release, with the platform's own ciphers. It runs without
+      # coverage, which rewrites the assembly it measures, so this tests the code that ships.
+      - name: Test the published build
+        run: dotnet test -c Release -p:TreatWarningsAsErrors=true
 
   # Runs the whole suite + CCTV vectors through the managed BouncyCastle AEAD backend —
   # the same path Blazor/WASM takes. Managed code is OS-independent, so one OS is enough.
@@ -155,10 +160,10 @@ jobs:
       RAGE_VERSION: "0.12.1"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
 
@@ -183,7 +188,7 @@ jobs:
       # go-age read what AgeSharp wrote. It is not in go-age's release archives, so it is built from the
       # source of the same version. The tests skip without it, hence the check.
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
           cache: false
@@ -213,3 +218,21 @@ jobs:
 
       - name: Test (portable / BouncyCastle backend)
         run: dotnet test -c Release -p:ForcePortableAead=true -p:TreatWarningsAsErrors=true
+
+  # Packs as publish.yml does, so that a packaging mistake fails the pull request, not the release.
+  # Both packages have to come out, because the release attaches both.
+  pack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pack NuGet
+        run: |
+          dotnet pack Age/Age.csproj -c Release -o ./nupkg
+          ls ./nupkg/*.nupkg ./nupkg/*.snupkg
