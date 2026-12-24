@@ -25,7 +25,7 @@ internal static class VersionLine
     /// <summary>The error for a first line, read to its end, that is not <see cref="V1"/>.</summary>
     public static AgeFormatException Refused(string line) =>
         line.StartsWith(AnyVersion, StringComparison.Ordinal)
-            ? new AgeFormatException($"unsupported version: {UntrustedText.Quote(line)}")
+            ? new AgeFormatException($"unsupported version: {KeyText.QuoteLine(line)}")
             : NoVersionLine(line, $"its first line is {UntrustedText.Quote(line)}");
 
     /// <summary>

@@ -197,6 +197,16 @@ public class UntrustedTextInErrorsTests
         Assert.Equal("plugin sent a malformed stanza: expected stanza prefix '-> ', got: \"\\x1b[2J\\x1b]0;owned\\x07age: enter your passphrase:\"", ex.Message);
     }
 
+    // Every plugin's program is called age-plugin-..., as every plugin's identity starts. What it
+    // prints in place of a stanza says what went wrong, so it is not taken for a secret key.
+    [Fact]
+    public void AUsageTextInPlaceOfAStanza_IsQuotedInTheError()
+    {
+        var ex = Assert.Throws<AgePluginException>(() => ARecipient().WrapWithConnection(Scripted("Usage: age-plugin-frood [flags]\n"), new byte[16]));
+
+        Assert.Equal("plugin sent a malformed stanza: expected stanza prefix '-> ', got: \"Usage: age-plugin-frood [flags]\"", ex.Message);
+    }
+
     [Fact]
     public void APluginsErrorMessage_IsWrittenOut_InWhateverLanguage()
     {

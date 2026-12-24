@@ -26,6 +26,19 @@ internal static class KeyText
         || s.Contains("AGE-PLUGIN-", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// A line of a file, for an error that names it: quoted, unless it holds an identity, which
+    /// the error would put in a log.
+    /// </summary>
+    /// <remarks>
+    /// Not for what a plugin sends in place of a stanza. Its program is called <c>age-plugin-…</c>,
+    /// so its usage text would count as an identity, and that text says what went wrong.
+    /// </remarks>
+    public static string QuoteLine(string line) =>
+        HoldsAnIdentity(line)
+            ? "a line that holds what looks like an identity (a secret key), so it is not shown"
+            : UntrustedText.Quote(line);
+
+    /// <summary>
     /// Whether the text is a file rather than one key: a comment line, or more than one line
     /// with something on it. One key with its line ending is still one key.
     /// </summary>

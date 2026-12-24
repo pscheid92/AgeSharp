@@ -208,6 +208,7 @@ public class NewcomerMistakesTests
         s => MlKem768P256TagRecipient.Parse(s),
         s => SshEd25519Recipient.Parse(s),
         s => SshRsaRecipient.Parse(s),
+        s => PluginRecipient.Parse(s),
         s => Recipients.ParseOne(s),
     ];
 
@@ -226,6 +227,17 @@ public class NewcomerMistakesTests
             Assert.DoesNotContain(secret[20..40], ex.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(Fixture("ed25519_plain").Split('\n')[1], ex.Message, StringComparison.Ordinal);
         }
+    }
+
+    // Only the words of a refusal change. A plugin named after its own program has recipients that
+    // hold what an identity starts with, and they are still read.
+    [Fact]
+    public void ARecipientOfAPluginNamedAfterItsProgram_IsStillRead()
+    {
+        var recipient = new AgePlugin("age-plugin-frood").EncodeRecipient([1, 2, 3]);
+
+        Assert.Equal(recipient, PluginRecipient.Parse(recipient).ToString());
+        Assert.Equal(recipient, Recipients.ParseOne(recipient).ToString());
     }
 
     // go-age: "unexpected intro". Another age version is still named as one.

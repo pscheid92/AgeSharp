@@ -43,7 +43,7 @@ internal sealed class Header
             }
             else
             {
-                throw new AgeFormatException($"unexpected line in header: {UntrustedText.Quote(line)}");
+                throw new AgeFormatException($"unexpected line in header: {KeyText.QuoteLine(line)}");
             }
         }
 
@@ -55,7 +55,7 @@ internal sealed class Header
     private static void ParseMacLine(Header header, string line, HeaderReader reader)
     {
         if (!line.StartsWith("--- ", StringComparison.Ordinal))
-            throw new AgeFormatException($"expected MAC line starting with '--- ', got: {UntrustedText.Quote(line)}");
+            throw new AgeFormatException($"expected MAC line starting with '--- ', got: {KeyText.QuoteLine(line)}");
 
         var macB64 = line[4..];
 
