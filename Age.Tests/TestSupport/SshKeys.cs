@@ -45,6 +45,9 @@ internal static class SshKeys
         return candidate;
     }
 
+    /// <summary>A prime of 2048 bits: the modulus of RFC 3526's group 14.</summary>
+    public static Org.BouncyCastle.Math.BigInteger Prime2048 => Org.BouncyCastle.Crypto.Agreement.DHStandardGroups.rfc3526_2048.P;
+
     /// <summary>The <c>authorized_keys</c> line of an RSA key.</summary>
     public static string RsaAuthorizedKey(RsaKeyParameters key, string comment = "test") =>
         $"ssh-rsa {Convert.ToBase64String(RsaPublicWire(key))} {comment}";

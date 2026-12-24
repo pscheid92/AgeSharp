@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using AgeSharp;
+using AgeSharp.Ssh.Keys;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Generators;
 using Org.BouncyCastle.Crypto.Parameters;
@@ -41,6 +42,21 @@ public class SshParsingErrorTests
     {
         _ = why;
         Assert.Throws<FormatException>(() => Recipients.ParseOne(line));
+    }
+
+    // Refused for its type, before BouncyCastle checks the numbers: that takes seconds when they
+    // are large, and here finds a y that is not in the group.
+    [Theory]
+    [InlineData("ssh-rsa")]
+    [InlineData("ssh-ed25519")]
+    public void ParseSshRecipient_DsaKeyUnderAnotherType_IsRefusedForItsType(string type)
+    {
+        int[] pqgy = [7, 3, 2, 3];
+        byte[] wire = [.. Field("ssh-dss"u8.ToArray()), .. pqgy.SelectMany(number => Field(Mpint(number)))];
+
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne($"{type} {Convert.ToBase64String(wire)}"));
+
+        Assert.Equal($"authorized_keys line says {type}, but its key data is another key type", ex.Message);
     }
 
     [Fact]
@@ -232,10 +248,58 @@ public class SshParsingErrorTests
             Assert.Throws<InvalidOperationException>(() => AgeCli.Encrypt("x"u8.ToArray(), armored: false, line));
     }
 
-    private static string RsaPublicKeyWithAModulusOf(int bits)
+    private static string RsaPublicKeyWithAModulusOf(int bits) => RsaPublicKey(SshKeys.NoSmallFactors(bits));
+
+    private static string RsaPublicKey(Org.BouncyCastle.Math.BigInteger modulus)
     {
-        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(Mpint(65537)), .. Field(SshKeys.NoSmallFactors(bits).ToByteArray())];
+        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(Mpint(65537)), .. Field(modulus.ToByteArray())];
         return $"ssh-rsa {Convert.ToBase64String(wire)}";
+    }
+
+    // BouncyCastle tests an RSA modulus for being prime whenever it builds a key, which takes ten
+    // seconds at 16384 bits. go-age has no such test and reads this key, so AgeSharp does too.
+    [Fact]
+    public void ParseSshRecipient_RsaModulusThatIsPrime_IsRead() =>
+        Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(RsaPublicKey(SshKeys.Prime2048)));
+
+    public static TheoryData<string, string> RsaPrivateKeys => new()
+    {
+        { "openssh", SshFixture("rsa_plain") },
+        { "openssh, read by SSH.NET", SshFixture("rsa_plain_leading_zeros") },
+        { "pkcs#1", SshKeys.RsaPem() },
+        { "pkcs#8", SshFixture("rsa_pkcs8_large_exponent") },
+    };
+
+    // The modulus of a private key is p times q, never prime, so only the time shows the test:
+    // reading the key, recipient and all, takes a fraction of what testing it once does.
+    [Theory]
+    [MemberData(nameof(RsaPrivateKeys))]
+    public void ParseSshIdentity_Rsa_DoesNotTestTheModulusForBeingPrime(string format, string pem)
+    {
+        _ = format;
+        var modulus = ((RsaPrivateCrtKeyParameters)SshKeyParser.ParsePrivateKey(pem).privateKey).Modulus;
+        var testing = Fastest(() => Org.BouncyCastle.Math.Primes.EnhancedMRProbablePrimeTest(modulus, new SecureRandom(), 1));
+
+        var reading = Fastest(() => ((SshRsaIdentity)SshIdentity.Parse(pem)).Recipient);
+
+        Assert.True(reading < testing / 2, $"read in {reading.TotalMilliseconds:F1} ms, where one test takes {testing.TotalMilliseconds:F1} ms");
+    }
+
+    private static TimeSpan Fastest(Func<object> act) => Enumerable.Range(0, 5).Min(_ =>
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        act();
+        return clock.Elapsed;
+    });
+
+    // BouncyCastle is the application's too: the keys it builds itself are tested as before.
+    [Fact]
+    public void ParseSshRecipient_LeavesTheTestOnForTheApplication()
+    {
+        Recipients.ParseOne(RsaPublicKey(SshKeys.Prime2048));
+        Assert.Throws<FormatException>(() => Recipients.ParseOne(RsaPublicKeyWithAModulusOf(16385)));
+
+        Assert.Throws<ArgumentException>(() => new RsaKeyParameters(false, SshKeys.Prime2048, Org.BouncyCastle.Math.BigInteger.ValueOf(65537)));
     }
 
     // PKCS#1 and PKCS#8 keys, which BouncyCastle's PEM reader turns into key parameters itself.

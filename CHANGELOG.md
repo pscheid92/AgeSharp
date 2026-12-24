@@ -160,6 +160,12 @@ Compared with preview.7, for the parts of the API that carried over.
   stanza was skipped.
 - An even RSA exponent, in a public key or a PKCS#1 key, is refused in Go's words
   ("incorrect public exponent").
+- An RSA key is read without a test whether its modulus is prime, which go-age does not make
+  either. BouncyCastle makes it since 2.7.0 (preview.5), each time it builds a key: a public key
+  of 16384 bits took ten seconds to read, and a private key of 4096 bits 0.6. A public key whose
+  modulus is prime was refused, and is now read.
+- A line that says `ssh-rsa` or `ssh-ed25519` but holds another type of key is refused before its
+  numbers are checked, which took seconds for a large DSA key.
 - An indented armor begin line, and non-ASCII in a Bech32 key, are refused.
 - Whitespace around armor is what Unicode calls whitespace, in UTF-8: a line of vertical tabs,
   form feeds or no-break spaces before it or after it no longer has the file refused.

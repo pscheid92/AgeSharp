@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using AgeSharp.Crypto.Encodings;
 using AgeSharp.Internal;
@@ -9,6 +10,7 @@ using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Utilities;
 using Org.BouncyCastle.Math;
 using Org.BouncyCastle.OpenSsl;
+using Org.BouncyCastle.Utilities;
 
 namespace AgeSharp.Ssh.Keys;
 
@@ -130,12 +132,15 @@ internal static class SshKeyParser
         return ParseKeyData(keyType, wireBytes);
     }
 
-    // Whether the key data is a key BouncyCastle reads (RSA, DSA, ECDSA, Ed25519), of the type
-    // the line names. x/crypto reads some more (security keys), which then count as malformed.
+    // Whether the key data is a DSA key x/crypto reads or an ECDSA key BouncyCastle reads, of the
+    // type the line names. x/crypto reads some more (security keys), which then count as malformed.
     private static bool IsWellFormedKeyOfType(byte[] wireBytes, string keyType)
     {
         if (KeyTypeOfWireBytesOrNull(wireBytes) != keyType)
             return false;
+
+        if (keyType == "ssh-dss")
+            return IsDsaKey(wireBytes);
 
         try
         {
@@ -148,8 +153,24 @@ internal static class SshKeyParser
         }
     }
 
+    // By x/crypto's rules (parseDSA), for the one size of DSA key SSH has. BouncyCastle reads any
+    // size and raises y to the power of q: ten seconds for a line of 5 kB, and more for a longer one.
+    private static bool IsDsaKey(ReadOnlySpan<byte> wireBytes) =>
+        TryReadString(ref wireBytes, out _)
+        && TryReadNumber(ref wireBytes, out var p) && p.BitLength == 1024
+        && TryReadNumber(ref wireBytes, out var q) && q.BitLength == 160
+        && TryReadNumber(ref wireBytes, out var g) && g.SignValue > 0 && g.CompareTo(p) < 0
+        && TryReadNumber(ref wireBytes, out var y) && y.SignValue > 0 && y.CompareTo(p) < 0
+        && wireBytes.IsEmpty;
+
     private static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParseKeyData(string keyType, byte[] wireBytes)
     {
+        // The line names its type twice, in the first field and inside the key data. Callers
+        // dispatch on the first and cast what BouncyCastle makes of the second, so they must
+        // agree. Compared first, so that BouncyCastle is given no type age does not read.
+        if (KeyTypeOfWireBytesOrNull(wireBytes) is { } dataType && dataType != keyType)
+            throw new FormatException($"authorized_keys line says {keyType}, but its key data is {(dataType is "ssh-ed25519" or "ssh-rsa" ? dataType : "another key type")}");
+
         AsymmetricKeyParameter publicKey;
 
         try
@@ -163,12 +184,6 @@ internal static class SshKeyParser
             CheckRsaPublicNumbers(numbers.N, numbers.E);
             throw;
         }
-
-        // The line names its type twice, in the first field and inside the key data. Callers
-        // dispatch on the first and cast what the second produced, so they must agree.
-        var dataType = KeyTypeOf(publicKey);
-        if (dataType != keyType)
-            throw new FormatException($"authorized_keys line says {keyType}, but its key data is {dataType ?? "another key type"}");
 
         if (publicKey is RsaKeyParameters rsa)
             CheckRsaPublicNumbers(rsa.Modulus, rsa.Exponent);
@@ -390,13 +405,16 @@ internal static class SshKeyParser
         }
     }
 
-    // An RSA key that Sound has checked, so that it is checked once: building a BouncyCastle
-    // RSA key validates the modulus each time, which costs seconds for a large one.
+    // The key type and public key of an RSA key that Sound has checked.
     private static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) DescribeRsa(RsaPrivateCrtKeyParameters sound)
     {
-        var publicKey = FromBouncyCastle(() => new RsaKeyParameters(false, sound.Modulus, sound.PublicExponent), "invalid ssh-rsa private key");
+        var publicKey = PublicKeyOf(sound);
         return ("ssh-rsa", FromBouncyCastle(() => OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), "invalid SSH private key"), sound);
     }
+
+    /// <summary>The public key of an RSA private key.</summary>
+    public static RsaKeyParameters PublicKeyOf(RsaPrivateCrtKeyParameters privateKey) =>
+        FromBouncyCastle(() => new RsaKeyParameters(false, privateKey.Modulus, privateKey.PublicExponent), "invalid ssh-rsa private key");
 
     /// <summary>
     /// The same RSA key once its numbers are known to belong together, with the CRT values
@@ -495,13 +513,6 @@ internal static class SshKeyParser
         return true;
     }
 
-    private static string? KeyTypeOf(AsymmetricKeyParameter key) => key switch
-    {
-        Ed25519PublicKeyParameters => "ssh-ed25519",
-        RsaKeyParameters { IsPrivate: false } => "ssh-rsa",
-        _ => null,
-    };
-
     private static FormatException PassphraseProtected() =>
         new("the SSH key is passphrase-protected; " +
             "parse it with a passphrase source (SshIdentity.Parse(pemText, passphrase))");
@@ -524,9 +535,15 @@ internal static class SshKeyParser
         ReadOnlySpan<byte> rest = wire;
 
         return TryReadString(ref rest, out var type) && type.SequenceEqual("ssh-rsa"u8)
-               && TryReadString(ref rest, out var e) && TryReadString(ref rest, out var n)
-            ? (new BigInteger(n.ToArray()), new BigInteger(e.ToArray()))
+               && TryReadNumber(ref rest, out var e) && TryReadNumber(ref rest, out var n)
+            ? (n, e)
             : null;
+    }
+
+    private static bool TryReadNumber(ref ReadOnlySpan<byte> rest, [NotNullWhen(true)] out BigInteger? value)
+    {
+        value = TryReadString(ref rest, out var bytes) ? new BigInteger(bytes.ToArray()) : null;
+        return value is not null;
     }
 
     private static bool TryReadString(ref ReadOnlySpan<byte> rest, out ReadOnlySpan<byte> value)
@@ -577,11 +594,17 @@ internal static class SshKeyParser
     /// decoder hit — argument, range, state, arithmetic and I/O exceptions among them — and
     /// none of those may escape a parser documented to throw FormatException.
     /// </summary>
+    /// <remarks>
+    /// BouncyCastle tests an RSA modulus for being prime whenever it builds a key, which takes ten
+    /// seconds at 16384 bits. go-age has no such test, and AgeSharp needs none: the modulus of a
+    /// private key must be p·q, and a public key with a prime one harms only its owner. So the
+    /// test is switched off while <paramref name="parse"/> runs, on this thread alone.
+    /// </remarks>
     private static T FromBouncyCastle<T>(Func<T> parse, string what)
     {
         try
         {
-            return parse();
+            return Properties.WithThreadProperty(Properties.RsaMaxMRTests, "0", parse);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException
                                        or IndexOutOfRangeException or InvalidCastException
