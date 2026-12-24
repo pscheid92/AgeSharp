@@ -103,6 +103,16 @@ public class PostQuantumValidationTests
         Assert.Contains("ML-KEM-768", ex.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void KemInputOfTheWrongLength_IsRefused()
+    {
+        var publicKey = Assert.Throws<ArgumentException>(() => XWing.Encapsulate(new byte[10], new SecureRandom()));
+        var ciphertext = Assert.Throws<ArgumentException>(() => XWing.Decapsulate(new byte[10], new byte[32]));
+
+        Assert.Equal("public key must be 1216 bytes, got 10", publicKey.Message);
+        Assert.Equal("enc must be 1120 bytes, got 10", ciphertext.Message);
+    }
+
     // Through the public API this is now unreachable — Parse rejects such a recipient first —
     // which is exactly the belt-and-braces the two fixes together provide.
     [Fact]

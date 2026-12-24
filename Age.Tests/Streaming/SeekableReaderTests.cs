@@ -30,6 +30,25 @@ public class SeekableReaderTests
         }
     }
 
+    // A copy forgets the chunk it ended on, so whatever is read next is decrypted again.
+    [Fact]
+    public void AfterACopy_EveryChunkCanBeReadAgain()
+    {
+        using var alice = X25519Identity.Generate();
+        using var reader = Open(alice, Plaintext);
+
+        for (var at = 50; at < Plaintext.Length; at += Chunk)
+        {
+            reader.Position = 0;
+            reader.CopyTo(Stream.Null);
+
+            reader.Position = at;
+            var buffer = new byte[50];
+            reader.ReadExactly(buffer);
+            Assert.Equal(Plaintext.AsSpan(at, buffer.Length).ToArray(), buffer);
+        }
+    }
+
     [Fact]
     public void SeekingFromEachOrigin()
     {
@@ -109,9 +128,8 @@ public class SeekableReaderTests
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext);
-        var headerAndNonce = (int)AgeHeader.Read(new MemoryStream(file)).PayloadOffset!.Value + StreamEncryption.PayloadNonceSize;
 
-        var ex = Assert.Throws<AgeAuthenticationException>(() => new Identities(alice).DecryptReader(new MemoryStream(file[..headerAndNonce])));
+        var ex = Assert.Throws<AgeAuthenticationException>(() => new Identities(alice).DecryptReader(new MemoryStream(file[..ChunkStart(file, 0)])));
         Assert.Contains("payload is empty", ex.Message, StringComparison.Ordinal);
     }
 
@@ -122,8 +140,7 @@ public class SeekableReaderTests
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext);
-        var payloadStart = (int)AgeHeader.Read(new MemoryStream(file)).PayloadOffset!.Value + StreamEncryption.PayloadNonceSize;
-        file[payloadStart + StreamEncryption.EncryptedChunkSize + 3] ^= 1;
+        file[ChunkStart(file, 1) + 3] ^= 1;
 
         using var reader = new Identities(alice).DecryptReader(new MemoryStream(file));
         reader.Position = Chunk - 10;
@@ -141,8 +158,7 @@ public class SeekableReaderTests
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext);
-        var payloadStart = (int)AgeHeader.Read(new MemoryStream(file)).PayloadOffset!.Value + StreamEncryption.PayloadNonceSize;
-        file[payloadStart + 3] ^= 1;
+        file[ChunkStart(file, 0) + 3] ^= 1;
 
         using var reader = new Identities(alice).DecryptReader(new MemoryStream(file));
         reader.Position = 7;
@@ -164,7 +180,8 @@ public class SeekableReaderTests
         stream.SetLength(stream.Length - StreamEncryption.EncryptedChunkSize);
         reader.Position = 2 * Chunk;
 
-        Assert.Throws<AgeAuthenticationException>(() => reader.Read(new byte[10]));
+        var ex = Assert.Throws<AgeAuthenticationException>(() => reader.Read(new byte[10]));
+        Assert.Equal($"could not read full chunk at offset {ChunkStart(file, 2)}", ex.Message);
     }
 
     [Fact]
@@ -180,7 +197,8 @@ public class SeekableReaderTests
         stream.SetLength(stream.Length - StreamEncryption.EncryptedChunkSize);
         reader.Position = 2 * Chunk;
 
-        await Assert.ThrowsAsync<AgeAuthenticationException>(async () => await reader.ReadAtLeastAsync(new byte[10], 10));
+        var ex = await Assert.ThrowsAsync<AgeAuthenticationException>(async () => await reader.ReadAtLeastAsync(new byte[10], 10));
+        Assert.Equal($"could not read full chunk at offset {ChunkStart(file, 2)}", ex.Message);
     }
 
     [Fact]
@@ -249,6 +267,9 @@ public class SeekableReaderTests
 
     private static Stream Open(X25519Identity identity, byte[] plaintext) =>
         new Identities(identity).DecryptReader(new MemoryStream(new Recipients(identity.Recipient).Encrypt(plaintext)));
+
+    private static int ChunkStart(byte[] file, int chunk) =>
+        (int)AgeHeader.Read(new MemoryStream(file)).PayloadOffset!.Value + StreamEncryption.PayloadNonceSize + chunk * StreamEncryption.EncryptedChunkSize;
 
     // Seekable, but throws on every synchronous read.
     private sealed class SeekableAsyncOnlyStream(byte[] data) : Stream

@@ -27,6 +27,26 @@ public class IdentityOrderTests
         Assert.Empty(other.Calls);
     }
 
+    [Theory]
+    [InlineData("X25519")]
+    [InlineData("ML-KEM-768-X25519")]
+    [InlineData("a passphrase")]
+    public void EveryNativeKind_IsTriedBeforeTheOthers(string kind)
+    {
+        IIdentity correct = kind switch
+        {
+            "X25519" => X25519Identity.Generate(),
+            "ML-KEM-768-X25519" => MlKem768X25519Identity.Generate(),
+            _ => new Passphrase("correct horse", 10),
+        };
+        using var disposed = (IDisposable)correct;
+        var recipient = correct as IRecipient ?? ((IIdentityWithRecipient)correct).Recipient;
+        var other = new Probe("other");
+
+        Assert.Equal(Plaintext, Decrypt("Decrypt", Encrypt(recipient), other, correct));
+        Assert.Empty(other.Calls);
+    }
+
     [Fact]
     public void OtherIdentitiesKeepTheirOrder()
     {

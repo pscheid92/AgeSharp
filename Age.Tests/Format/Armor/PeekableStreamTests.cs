@@ -40,6 +40,25 @@ public class PeekableStreamTests
         Assert.Equal(30, source.Position);
     }
 
+    // What comes next is counted from where the reader stands, with room left for it and without.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LookingFurther_AfterReadingSome_StartsWhereTheReaderStands(bool async)
+    {
+        var source = new MemoryStream(Data);
+        var peekable = new PeekableStream(source);
+        await Peek(peekable, 30, async);
+        await Peek(peekable, 31, async);
+        peekable.ReadExactly(new byte[20]);
+
+        Assert.Equal(Data[20..50], await Peek(peekable, 30, async));
+        Assert.Equal(50, source.Position);
+
+        Assert.Equal(Data[20..100], await Peek(peekable, 80, async));
+        Assert.Equal(100, source.Position);
+    }
+
     [Fact]
     public void ItReadsOnly_ItCannotSeekOrWrite()
     {
@@ -95,6 +114,21 @@ public class PeekableStreamTests
         Assert.Equal(Data[..5], peekable.Peek(34).ToArray());
         Assert.Equal(-1, ReadPast(peekable, 5));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LookingPastTheEnd_AfterReadingSome_GivesWhatIsLeft(bool async)
+    {
+        var peekable = new PeekableStream(new MemoryStream(Data[..5]));
+        await Peek(peekable, 34, async);
+        peekable.ReadByte();
+
+        Assert.Equal(Data[1..5], await Peek(peekable, 10, async));
+    }
+
+    private static async Task<byte[]> Peek(PeekableStream peekable, int count, bool async) =>
+        async ? (await peekable.PeekAsync(count, CancellationToken.None)).ToArray() : peekable.Peek(count).ToArray();
 
     private static int ReadPast(Stream stream, int count)
     {

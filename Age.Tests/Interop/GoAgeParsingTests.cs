@@ -71,6 +71,8 @@ public class GoAgeParsingTests
         ("trailing-crlf", k => k + "\r\n"),
         ("trailing-cr", k => k + "\r"),
         ("trailing-cr-crlf", k => k + "\r\r\n"),
+        ("cr-and-more-after", k => k + "\rmore\r"),
+        ("leading-cr", k => "\r" + k),
         ("two-trailing-lf", k => k + "\n\n"),
         ("leading-lf", k => "\n" + k),
         ("leading-space", k => " " + k),
@@ -88,6 +90,7 @@ public class GoAgeParsingTests
         ("begin-after", k => k + " -----BEGIN"),
         ("hash-after", k => k + " # comment"),
         ("options-before", k => "restrict " + k),
+        ("options-and-a-tab-before", k => "restrict\t" + k),
         ("quoted-options-before", k => "command=\"echo a b\",no-pty " + k),
         ("escaped-quote-options-before", k => "command=\"echo \\\"a b\\\"\" " + k),
         ("leading-quote-options-before", k => "\"a b\" " + k),
@@ -118,6 +121,7 @@ public class GoAgeParsingTests
         (string Name, string Line)[] refused =
         [
             ("truncated ssh-ed25519 key", $"ssh-ed25519 {Convert.ToBase64String(ed25519Wire[..^10])}"),
+            ("truncated ecdsa key", $"ecdsa-sha2-nistp256 {Convert.ToBase64String(Convert.FromBase64String(EcdsaPublicKey.Split(' ')[1])[..^10])}"),
             ("ssh-rsa key with an even exponent", RsaLine(65538, modulus2048)),
             ("ssh-rsa key with an exponent over 24 bits", RsaLine((1 << 24) + 1, modulus2048)),
             ("ssh-rsa key of 16385 bits", RsaLine(65537, SshKeys.NoSmallFactors(16385).ToByteArray())),

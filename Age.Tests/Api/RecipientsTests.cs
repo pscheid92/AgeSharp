@@ -77,7 +77,8 @@ public class RecipientsTests
     {
         using var alice = X25519Identity.Generate();
 
-        Assert.Throws<ArgumentException>(() => new Recipients(alice.Recipient, null!));
+        var ex = Assert.Throws<ArgumentException>(() => new Recipients(alice.Recipient, null!));
+        Assert.StartsWith("a recipient is null", ex.Message, StringComparison.Ordinal);
     }
 
     // Refused when the set is built, before any recipient wraps anything.

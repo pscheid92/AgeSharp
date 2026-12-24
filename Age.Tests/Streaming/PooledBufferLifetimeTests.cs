@@ -28,6 +28,10 @@ public class PooledBufferLifetimeTests
         return (output.ToArray(), identity);
     }
 
+    // DecryptReader reads a pipe and a seekable file through two different streams.
+    private static Stream Source(byte[] file, bool pipe) =>
+        pipe ? new NonSeekableStream(new MemoryStream(file)) : new MemoryStream(file);
+
     // Rent two buffers and see whether the pool hands back the same array twice — the
     // observable signature of a double Return.
     private static bool PoolHandsOutTheSameArrayTwice()
@@ -42,13 +46,15 @@ public class PooledBufferLifetimeTests
         return aliased;
     }
 
-    [Fact]
-    public void DecryptReader_ClosedThenDisposed_DoesNotReturnPooledBuffersTwice()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DecryptReader_ClosedThenDisposed_DoesNotReturnPooledBuffersTwice(bool pipe)
     {
         var (ciphertext, identity) = Encrypted();
         using (identity)
         {
-            var stream = new Identities(identity).DecryptReader(new MemoryStream(ciphertext));
+            var stream = new Identities(identity).DecryptReader(Source(ciphertext, pipe));
             using (var sink = new MemoryStream()) stream.CopyTo(sink);
 
             stream.Close();     // documented alias for Dispose()
@@ -106,28 +112,39 @@ public class PooledBufferLifetimeTests
             "ArrayPool handed the same array to two independent renters — a buffer was returned twice");
     }
 
-    [Fact]
-    public void DecryptReader_ReadAfterDispose_Throws()
+    // Disposed partway through a chunk, whose rest is still in a buffer that is the pool's again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DecryptReader_UsedAfterDispose_Throws(bool pipe)
     {
         var (ciphertext, identity) = Encrypted();
         using (identity)
         {
-            var stream = new Identities(identity).DecryptReader(new MemoryStream(ciphertext));
+            var stream = new Identities(identity).DecryptReader(Source(ciphertext, pipe));
+            stream.ReadExactly(new byte[16]);
             stream.Dispose();
 
             Assert.Throws<ObjectDisposedException>(() => stream.Read(new byte[16], 0, 16));
+            await Assert.ThrowsAsync<ObjectDisposedException>(async () => await stream.ReadExactlyAsync(new byte[16]));
+            Assert.Throws<ObjectDisposedException>(() => stream.CopyTo(Stream.Null));
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => stream.CopyToAsync(Stream.Null));
         }
     }
 
-    [Fact]
-    public void EncryptReader_ReadAfterDispose_Throws()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EncryptReader_ReadAfterDispose_Throws(bool armored)
     {
         using var identity = X25519Identity.Generate();
 
-        var stream = new Recipients(identity.Recipient).EncryptReader(new MemoryStream(new byte[64]));
+        var stream = new Recipients(identity.Recipient).EncryptReader(new MemoryStream(new byte[64]), new AgeEncryptOptions { Armor = armored });
+        stream.ReadExactly(new byte[16]);
         stream.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => stream.Read(new byte[16], 0, 16));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await stream.ReadExactlyAsync(new byte[16]));
     }
 
     // A corrupted pool shows up as bogus authentication failures on files that are perfectly

@@ -36,7 +36,8 @@ public class IdentitiesTests
     {
         using var alice = X25519Identity.Generate();
 
-        Assert.Throws<ArgumentException>(() => new Identities(alice, null!));
+        var ex = Assert.Throws<ArgumentException>(() => new Identities(alice, null!));
+        Assert.StartsWith("an identity is null", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -63,6 +64,7 @@ public class IdentitiesTests
         using var alice = X25519Identity.Generate();
 
         new Identities(alice).Dispose();
+        new Identities(new List<IIdentity> { alice }).Dispose();
 
         Assert.StartsWith("AGE-SECRET-KEY-1", alice.ToSecretString());
     }
@@ -80,16 +82,18 @@ public class IdentitiesTests
         Assert.Throws<ObjectDisposedException>(() => parsed.ToSecretString());
     }
 
+    // Not even with an identity of the caller's, which the set leaves alone and which would open the file.
     [Fact]
-    public void ADisposedSet_DecryptsNoMore()
+    public async Task ADisposedSet_DecryptsNoMore()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext);
-        var set = Identities.Parse(alice.ToSecretString());
+        var set = new Identities(alice);
         set.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => set.Decrypt(file));
         Assert.Throws<ObjectDisposedException>(() => set.DecryptDetached(new MemoryStream(), new MemoryStream(), new MemoryStream()));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => set.DecryptAsync(new MemoryStream(file), new MemoryStream()));
     }
 
     [Fact]
@@ -133,6 +137,15 @@ public class IdentitiesTests
         Assert.IsType<SshEd25519Identity>(d);
     }
 
+    // A key file's text may start with a line end, as in a raw string literal.
+    [Fact]
+    public void ParseOne_ReadsAKeyFileAfterABlankLine()
+    {
+        using var identity = Identities.ParseOne("\n" + SshKeys.Ed25519Pem());
+
+        Assert.IsType<SshEd25519Identity>(identity);
+    }
+
     // Messages end up in logs: a line that almost is a key is not quoted back.
     [Theory]
     [InlineData("")]
@@ -144,6 +157,16 @@ public class IdentitiesTests
 
         if (text.Length > 0)
             Assert.DoesNotContain(text, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TextOfNoKnownType_IsRefused_NamingTheTypesThereAre()
+    {
+        var ex = Assert.Throws<FormatException>(() => Identities.ParseOne("nothing of the kind"));
+
+        Assert.Equal(
+            "unrecognized identity: expected AGE-SECRET-KEY-1..., AGE-SECRET-KEY-PQ-1... or AGE-PLUGIN-... with no surrounding whitespace",
+            ex.Message);
     }
 
     [Fact]
@@ -177,7 +200,8 @@ public class IdentitiesTests
         var with = new Identities(alice);
         var options = new AgeDecryptOptions { RequireArmor = true };
 
-        Assert.Throws<ArgumentException>(() => with.DecryptDetached(new MemoryStream(), new MemoryStream(), new MemoryStream(), options));
+        var ex = Assert.Throws<ArgumentException>(() => with.DecryptDetached(new MemoryStream(), new MemoryStream(), new MemoryStream(), options));
+        Assert.StartsWith("a detached header is never armored, so armor cannot be required", ex.Message);
         await Assert.ThrowsAsync<ArgumentException>(() => with.DecryptDetachedAsync(new MemoryStream(), new MemoryStream(), new MemoryStream(), options));
     }
 
@@ -322,17 +346,24 @@ public class IdentitiesTests
     // A payload cut off in its nonce is a truncated payload, as one cut off in a chunk is: an
     // authentication failure, as Decrypt documents.
     [Fact]
-    public async Task ATruncatedNonce_IsATruncatedPayload_SyncAndAsync()
+    public async Task ATruncatedNonce_IsATruncatedPayload_HoweverItIsDecrypted()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext);
         var headerLength = (int)AgeHeader.Read(new MemoryStream(file)).PayloadOffset!.Value;
         var truncated = file[..(headerLength + 5)];
+        var (header, payload) = (truncated[..headerLength], truncated[headerLength..]);
         var with = new Identities(alice);
 
-        Assert.Contains("payload nonce", Assert.Throws<AgeAuthenticationException>(() => with.Decrypt(truncated)).Message, StringComparison.Ordinal);
-        var async = await Assert.ThrowsAsync<AgeAuthenticationException>(() => with.DecryptAsync(new MemoryStream(truncated), new MemoryStream()));
-        Assert.Contains("payload nonce", async.Message, StringComparison.Ordinal);
+        AgeAuthenticationException[] errors =
+        [
+            Assert.Throws<AgeAuthenticationException>(() => with.Decrypt(truncated)),
+            await Assert.ThrowsAsync<AgeAuthenticationException>(() => with.DecryptAsync(new MemoryStream(truncated), new MemoryStream())),
+            Assert.Throws<AgeAuthenticationException>(() => with.DecryptDetached(new MemoryStream(header), new MemoryStream(payload), new MemoryStream())),
+            await Assert.ThrowsAsync<AgeAuthenticationException>(() => with.DecryptDetachedAsync(new MemoryStream(header), new MemoryStream(payload), new MemoryStream())),
+        ];
+
+        Assert.All(errors, ex => Assert.Equal("expected 16-byte payload nonce, got 5 bytes", ex.Message));
     }
 
     [Fact]

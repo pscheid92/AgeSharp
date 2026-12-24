@@ -127,9 +127,14 @@ public class ArmorHardeningTests
         var padded = (byte[]) [.. Encoding.ASCII.GetBytes(new string('\n', newlines)), .. Armored(identity.Recipient, plaintext)];
 
         if (accepted)
+        {
             Assert.Equal(plaintext, Decrypt(padded, identity));
+        }
         else
-            Assert.Throws<AgeFormatException>(() => Decrypt(padded, identity));
+        {
+            var ex = Assert.Throws<AgeFormatException>(() => Decrypt(padded, identity));
+            Assert.Equal("more than 1024 bytes of whitespace before the armor header", ex.Message);
+        }
     }
 
     // Bounded after the footer as well, as go-age bounds it: otherwise a file followed by

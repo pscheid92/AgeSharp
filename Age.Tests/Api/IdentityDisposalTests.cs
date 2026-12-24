@@ -1,3 +1,4 @@
+using System.Reflection;
 using AgeSharp;
 using Xunit;
 
@@ -16,10 +17,16 @@ public class IdentityDisposalTests
     private const string AllZeroX25519Recipient =
         "age19ljhmg68e43yx9fgm2k9lwefquc0la5y4lzvlshdjzv47kxt8d6qr9vf4p";
 
-    [Fact]
-    public void X25519Identity_Recipient_AfterDispose_Throws()
+    // The public key is derived when it is first needed, and kept.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void X25519Identity_Recipient_AfterDispose_Throws(bool alreadyDerived)
     {
         var identity = X25519Identity.Generate();
+        if (alreadyDerived)
+            Assert.NotNull(identity.Recipient);
+
         identity.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => identity.Recipient);
@@ -84,6 +91,50 @@ public class IdentityDisposalTests
         identity.Dispose();
 
         Assert.Equal("MlKem768X25519Identity(disposed)", identity.ToString());
+    }
+
+    // What Dispose promises of each. The array is private, so the test reaches in for it.
+    [Theory]
+    [InlineData("an X25519 identity", "_rawPrivateKey")]
+    [InlineData("a post-quantum identity", "_seed")]
+    [InlineData("a passphrase", "_passphrase")]
+    public void Disposing_ClearsTheSecret(string kind, string field)
+    {
+        IDisposable key = kind switch
+        {
+            "an X25519 identity" => X25519Identity.Generate(),
+            "a post-quantum identity" => MlKem768X25519Identity.Generate(),
+            _ => new Passphrase("correct horse"),
+        };
+        var secret = (byte[])key.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(key)!;
+        Assert.Contains(secret, b => b != 0);
+
+        key.Dispose();
+
+        Assert.All(secret, b => Assert.Equal(0, b));
+    }
+
+    // Without its check, a disposed identity would try the cleared key and answer that the file
+    // is for someone else.
+    [Theory]
+    [InlineData("X25519")]
+    [InlineData("ML-KEM-768-X25519")]
+    [InlineData("ed25519_plain")]
+    [InlineData("rsa_plain")]
+    public void TryUnwrap_AfterDispose_Throws(string kind)
+    {
+        IIdentityWithRecipient identity = kind switch
+        {
+            "X25519" => X25519Identity.Generate(),
+            "ML-KEM-768-X25519" => MlKem768X25519Identity.Generate(),
+            _ => Assert.IsAssignableFrom<IIdentityWithRecipient>(SshIdentity.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", kind)))),
+        };
+        var stanzas = identity.Recipient.Wrap(new byte[FileKey.Size]);
+        Assert.True(identity.TryUnwrap(stanzas, new byte[FileKey.Size]));
+
+        ((IDisposable)identity).Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => identity.TryUnwrap(stanzas, new byte[FileKey.Size]));
     }
 
     // As IIdentityWithRecipient says, and as the X25519 and ML-KEM identities do: a disposed SSH

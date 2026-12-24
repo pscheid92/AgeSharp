@@ -72,6 +72,29 @@ public class StreamOwnershipTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task DecryptDetached_Does_Not_Dispose_The_Caller_Streams(bool async)
+    {
+        using var identity = X25519Identity.Generate();
+        using var headerBytes = new MemoryStream();
+        using var payloadBytes = new MemoryStream();
+        new Recipients(identity.Recipient).EncryptDetached(new MemoryStream(new byte[100]), headerBytes, payloadBytes);
+
+        var header = new Tracked(headerBytes.ToArray());
+        var payload = new Tracked(payloadBytes.ToArray());
+        using var output = new MemoryStream();
+
+        if (async)
+            await new Identities(identity).DecryptDetachedAsync(header, payload, output);
+        else
+            new Identities(identity).DecryptDetached(header, payload, output);
+
+        Assert.Equal((false, false), (header.Disposed, payload.Disposed));
+        Assert.True(output.CanWrite); // still usable, i.e. not disposed
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void HeaderParse_Does_Not_Dispose_The_Caller_Stream(bool armored)
     {
         var (identity, ciphertext) = Encrypt(armored);

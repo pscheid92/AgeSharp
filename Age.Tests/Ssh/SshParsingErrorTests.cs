@@ -26,22 +26,33 @@ public class SshParsingErrorTests
     private static readonly AsymmetricCipherKeyPair Rsa1024 = GenerateRsa(1024);
     private static readonly AsymmetricCipherKeyPair Rsa2048 = GenerateRsa(2048);
 
-    public static TheoryData<string, string> MalformedPublicKeys => new()
+    // The cases with new keys in them go by name, so that a test keeps its name from run to run.
+    private static readonly Dictionary<string, (string Line, string Error)> MalformedLines = new()
     {
-        { "ed25519 type, rsa key", $"ssh-ed25519 {Wire(Rsa2048)}" },
-        { "rsa type, ed25519 key", $"ssh-rsa {Convert.ToBase64String(Ed25519Wire)}" },
-        { "ed25519 type, ecdsa key", $"ssh-ed25519 {Wire(EcdsaP256())}" },
-        { "rsa under 2048 bits", $"ssh-rsa {Wire(Rsa1024)}" },
-        { "garbage key data", "ssh-ed25519 AAAA" },
-        { "truncated key data", $"ssh-ed25519 {Convert.ToBase64String(Ed25519Wire[..^10])}" },
+        ["ed25519 type, rsa key"] = ($"ssh-ed25519 {Wire(Rsa2048)}", "authorized_keys line says ssh-ed25519, but its key data is ssh-rsa"),
+        ["rsa type, ed25519 key"] = ($"ssh-rsa {Convert.ToBase64String(Ed25519Wire)}", "authorized_keys line says ssh-rsa, but its key data is ssh-ed25519"),
+        ["ed25519 type, ecdsa key"] = ($"ssh-ed25519 {Wire(EcdsaP256())}", "authorized_keys line says ssh-ed25519, but its key data is another key type"),
+        ["rsa under 2048 bits"] = ($"ssh-rsa {Wire(Rsa1024)}", "RSA key must be at least 2048 bits, got 1024"),
+        ["garbage key data"] = ("ssh-ed25519 AAAA", "invalid ssh-ed25519 public key: "),
+        ["truncated key data"] = ($"ssh-ed25519 {Convert.ToBase64String(Ed25519Wire[..^10])}", "invalid ssh-ed25519 public key: "),
+        ["key data cut off in its type"] = ($"ssh-ed25519 {Convert.ToBase64String(Ed25519Wire[..10])}", "invalid ssh-ed25519 public key: "),
+        ["key data that is not base64"] = ("ssh-ed25519 !!!!", "invalid base64 in authorized_keys line"),
+        ["ed25519 key data with two numbers, as rsa has"] = ($"ssh-ed25519 {Convert.ToBase64String([.. Field("ssh-ed25519"u8.ToArray()), .. Field([2]), .. Field([1])])}", "invalid ssh-ed25519 public key: "),
+        ["dsa key without its numbers"] = ($"ssh-dss {Convert.ToBase64String(Field("ssh-dss"u8.ToArray()))}", "unsupported SSH key type: \"ssh-dss\""),
+        ["dsa key cut off in a number"] = ($"ssh-dss {Convert.ToBase64String([.. Field("ssh-dss"u8.ToArray()), 0, 0, 0, 9, 1])}", "unsupported SSH key type: \"ssh-dss\""),
     };
+
+    public static TheoryData<string> MalformedPublicKeys => [.. MalformedLines.Keys];
 
     [Theory]
     [MemberData(nameof(MalformedPublicKeys))]
-    public void ParseSshRecipient_Malformed_ThrowsFormatException(string why, string line)
+    public void ParseSshRecipient_Malformed_ThrowsFormatException(string why)
     {
-        _ = why;
-        Assert.Throws<FormatException>(() => Recipients.ParseOne(line));
+        var (line, error) = MalformedLines[why];
+
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(line));
+
+        Assert.StartsWith(error, ex.Message, StringComparison.Ordinal);
     }
 
     // Refused for its type, before BouncyCastle checks the numbers: that takes seconds when they
@@ -59,6 +70,17 @@ public class SshParsingErrorTests
         Assert.Equal($"authorized_keys line says {type}, but its key data is another key type", ex.Message);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("# a comment")]
+    [InlineData("ssh-ed25519")]
+    public void ParseSshRecipient_WithoutAKeyLine_SaysSo(string text)
+    {
+        var ex = Assert.Throws<FormatException>(() => SshEd25519Recipient.Parse(text));
+
+        Assert.Equal("invalid authorized_keys line: expected a key type and a key", ex.Message);
+    }
+
     [Fact]
     public void RsaRecipientParse_UnderMinimumSize_ThrowsFormatException() =>
         Assert.Throws<FormatException>(() => AgeSharp.SshRsaRecipient.Parse($"ssh-rsa {Wire(Rsa1024)}"));
@@ -67,62 +89,108 @@ public class SshParsingErrorTests
     public void Ed25519RecipientParse_RsaKeyData_ThrowsFormatException() =>
         Assert.Throws<FormatException>(() => AgeSharp.SshEd25519Recipient.Parse($"ssh-ed25519 {Wire(Rsa2048)}"));
 
-    public static TheoryData<string, string> PassphraseProtectedKeys => new()
+    private static readonly Dictionary<string, (string Pem, string Error)> ProtectedPems = new()
     {
-        { "openssh", PassphraseProtectedOpenSsh() },
-        { "pkcs#1 pem", EncryptedPem(new MiscPemGenerator(Rsa1024.Private, "AES-128-CBC", "pw".ToCharArray(), new SecureRandom())) },
-        { "pkcs#8 pem", EncryptedPem(new Pkcs8Generator(Rsa1024.Private, Pkcs8Generator.PbeWithShaAnd3KeyTripleDesCbc) { Password = "pw".ToCharArray() }) },
+        ["openssh"] = (PassphraseProtectedOpenSsh(),
+            "the SSH key is passphrase-protected; parse it with a passphrase source (SshIdentity.Parse(pemText, passphrase))"),
+        ["pkcs#1 pem"] = (EncryptedPem(new MiscPemGenerator(Rsa1024.Private, "AES-128-CBC", "pw".ToCharArray(), new SecureRandom())),
+            "the SSH key is passphrase-protected in the legacy PEM format, which does not store its public key; parse it with its .pub file "
+            + "(SshIdentity.Parse(pemText, publicKey, passphrase)), or convert it to the OpenSSH format with ssh-keygen -p"),
+        ["pkcs#8 pem"] = (EncryptedPem(new Pkcs8Generator(Rsa1024.Private, Pkcs8Generator.PbeWithShaAnd3KeyTripleDesCbc) { Password = "pw".ToCharArray() }),
+            "passphrase-protected SSH keys in encrypted PKCS#8 are not supported; convert the key to the OpenSSH format with ssh-keygen -p"),
     };
+
+    public static TheoryData<string> PassphraseProtectedKeys => [.. ProtectedPems.Keys];
 
     [Theory]
     [MemberData(nameof(PassphraseProtectedKeys))]
-    public void ParseSshIdentity_PassphraseProtected_SaysSo(string format, string pem)
+    public void ParseSshIdentity_PassphraseProtected_SaysSo(string format)
     {
-        _ = format;
+        var (pem, error) = ProtectedPems[format];
+
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
-        Assert.Contains("passphrase-protected", ex.Message);
+
+        Assert.Equal(error, ex.Message);
     }
 
-    public static TheoryData<string, string> MalformedPrivateKeys => new()
+    // What the library says for itself. After a colon and a space, BouncyCastle has the word.
+    private const string InvalidOpenSshKey = "invalid OpenSSH private key: ";
+    private const string IncorrectExponent = "invalid ssh-rsa key: incorrect public exponent";
+    private const string PartsOfDifferentKeys = "invalid ssh-rsa private key: its parts do not belong together";
+
+    private static readonly Dictionary<string, (string Pem, string Error)> MalformedPems = new()
     {
-        { "pkcs#1 body not a key", "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n" },
-        { "openssh body not a key", Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0 not really"u8.ToArray()) },
-        { "openssh body truncated", Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0"u8.ToArray()) },
+        ["no PEM block"] = ("not a key file", "no PEM block: a key file's -----BEGIN line must start at the beginning of a line"),
+        ["pkcs#1 body not a key"] = ("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n", "invalid PEM private key: "),
+        ["openssh body not a key"] = (Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0 not really"u8.ToArray()), InvalidOpenSshKey),
+        ["openssh body truncated"] = (Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0"u8.ToArray()), InvalidOpenSshKey),
+        ["openssh without an end"] = ("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n", "invalid PEM: "),
+        ["a public key"] = (Pem("PUBLIC KEY", Org.BouncyCastle.X509.SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(Rsa2048.Public).GetEncoded()),
+            "PEM does not contain a private key"),
+        ["a key of another type"] = (Pem("PRIVATE KEY", Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(new X25519PrivateKeyParameters(new byte[32])).GetEncoded()),
+            "unsupported private key type: X25519PrivateKeyParameters"),
     };
+
+    public static TheoryData<string> MalformedPrivateKeys => [.. MalformedPems.Keys];
 
     [Theory]
     [MemberData(nameof(MalformedPrivateKeys))]
-    public void ParseSshIdentity_Malformed_ThrowsFormatException(string why, string pem)
+    public void ParseSshIdentity_Malformed_ThrowsFormatException(string why)
     {
-        _ = why;
-        Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
+        var (pem, error) = MalformedPems[why];
+
+        var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
+
+        Assert.StartsWith(error, ex.Message, StringComparison.Ordinal);
+    }
+
+    // Cut anywhere, the file is refused, and so is a whole file whose private section is cut: of
+    // that, only the last byte isn't needed, which is padding.
+    [Fact]
+    public void ParseSshIdentity_OpenSshKeyCutOff_ThrowsFormatException()
+    {
+        var (before, publicKey, section) = OpenSshParts("ed25519_plain");
+        byte[] whole = [.. before, .. Field(publicKey), .. Field(section)];
+
+        for (var length = 0; length < whole.Length; length++)
+            Assert.Throws<FormatException>(() => SshIdentity.Parse(Pem("OPENSSH PRIVATE KEY", whole[..length])));
+
+        for (var length = 0; length < section.Length - 1; length++)
+            Assert.Throws<FormatException>(() => SshIdentity.Parse(Pem("OPENSSH PRIVATE KEY", [.. before, .. Field(publicKey), .. Field(section[..length])])));
     }
 
     // The fields of an RSA private key, in the order the OpenSSH format states them.
     private const int N = 0, E = 1, D = 2, Iqmp = 3, P = 4, Q = 5;
 
-    public static TheoryData<string, Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]>> ImpossibleRsaKeys => new()
+    // BouncyCastle refuses the key, and SSH.NET is asked. On macOS it reads the key, so the error is the
+    // library's own. On Linux and Windows the system refuses it there too, so it is BouncyCastle's.
+    private static string ReadBySshNet(string error) => OperatingSystem.IsMacOS() ? error : InvalidOpenSshKey;
+
+    public static TheoryData<string, Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]>, string> ImpossibleRsaKeys => new()
     {
-        { "even public exponent", key => With(key, E, key[E] + 1) },
-        { "public exponent 0", key => With(key, E, 0) },
-        { "public exponent 1", key => With(key, E, 1) },
-        { "private exponent 0", key => With(key, D, 0) },
-        { "private exponent of another key", key => With(key, D, key[D] + 2) },
-        { "even modulus", key => With(key, N, key[N] + 1) },
-        { "modulus 0", key => With(key, N, 0) },
-        { "modulus of another key", key => With(key, N, key[N] + 2) },
-        { "prime 0", key => With(key, P, 0) },
-        { "prime 1", key => With(key, P, 1) },
-        { "prime 2", key => With(key, P, 2) },
-        { "negative prime", key => With(key, P, -key[P]) },
-        { "second prime 1", key => With(key, Q, 1) },
-        { "a prime of another key", key => With(key, Q, key[Q] + 2) },
-        { "the same prime twice", key => With(key, Q, key[P]) },
+        { "even public exponent", key => With(key, E, key[E] + 1), IncorrectExponent },
+        { "public exponent 0", key => With(key, E, 0), ReadBySshNet(IncorrectExponent) },
+        { "public exponent 1", key => With(key, E, 1), IncorrectExponent },
+        { "private exponent 0", key => With(key, D, 0), PartsOfDifferentKeys },
+        { "private exponent of another key", key => With(key, D, key[D] + 2), PartsOfDifferentKeys },
+        { "private exponent for the first prime only", key => With(key, D, key[D] + key[P] - 1), PartsOfDifferentKeys },
+        { "private exponent for the second prime only", key => With(key, D, key[D] + key[Q] - 1), PartsOfDifferentKeys },
+        { "even modulus", key => With(key, N, key[N] + 1), InvalidOpenSshKey },
+        { "modulus 0", key => With(key, N, 0), InvalidOpenSshKey },
+        { "modulus of another key", key => With(key, N, key[N] + 2), ReadBySshNet(PartsOfDifferentKeys) },
+        { "prime 0", key => With(key, P, 0), InvalidOpenSshKey },
+        { "prime 1", key => With(key, P, 1), InvalidOpenSshKey },
+        { "prime 2", key => With(key, P, 2), InvalidOpenSshKey },
+        { "negative prime", key => With(key, P, -key[P]), InvalidOpenSshKey },
+        { "second prime 1", key => With(key, Q, 1), InvalidOpenSshKey },
+        { "a prime of another key", key => With(key, Q, key[Q] + 2), PartsOfDifferentKeys },
+        { "the same prime twice", key => With(key, Q, key[P]), PartsOfDifferentKeys },
+        { "the square of a prime", key => [key[P] * key[P], key[E], Inverse(key[E], key[P] - 1), key[Iqmp], key[P], key[P]], "invalid ssh-rsa private key: Numbers not relatively prime" },
         // Consistent keys Go's ssh package still refuses (x/crypto ssh/keys.go): with a public
         // exponent of 1, RSA leaves the padded file key as it is, readable without the key.
-        { "public exponent 1, private exponent 1", key => [key[N], 1, 1, key[Iqmp], key[P], key[Q]] },
-        { "public exponent over 24 bits", key => WithPublicExponentOver24Bits(key) },
-        { "nothing at all", key => [0, 0, 0, 0, 0, 0] },
+        { "public exponent 1, private exponent 1", key => [key[N], 1, 1, key[Iqmp], key[P], key[Q]], IncorrectExponent },
+        { "public exponent over 24 bits", key => WithPublicExponentOver24Bits(key), "invalid ssh-rsa key: public exponent too large" },
+        { "nothing at all", key => [0, 0, 0, 0, 0, 0], InvalidOpenSshKey },
     };
 
     /// <summary>
@@ -132,10 +200,31 @@ public class SshParsingErrorTests
     /// </summary>
     [Theory]
     [MemberData(nameof(ImpossibleRsaKeys))]
-    public void ParseSshIdentity_RsaKeyThatCannotBeOne_ThrowsFormatException(string why, Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]> change)
+    public void ParseSshIdentity_RsaKeyThatCannotBeOne_ThrowsFormatException(string why, Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]> change, string error)
     {
         _ = why;
-        Assert.Throws<FormatException>(() => SshIdentity.Parse(RsaKey(change)));
+        var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(RsaKey(change)));
+
+        Assert.StartsWith(error, ex.Message, StringComparison.Ordinal);
+    }
+
+    // SSH.NET is asked about a key BouncyCastle cannot read. Where it hands RSA keys to the platform
+    // at once (Linux, Windows), the platform refuses these, and SSH.NET reads nothing.
+    [Theory]
+    [MemberData(nameof(ImpossibleRsaKeys))]
+    public void SshNet_RsaKeyThatCannotBeOne_IsRefusedToo(string why, Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]> change, string error)
+    {
+        _ = (why, error);
+        var blob = Convert.FromBase64String(string.Concat(RsaKey(change).Split('\n').Where(line => !line.StartsWith("-----"))));
+
+        try
+        {
+            Assert.Null(SshNetKeys.ReadUnprotectedOpenSsh(blob));
+        }
+        catch (FormatException ex)
+        {
+            Assert.StartsWith("invalid ssh-rsa ", ex.Message, StringComparison.Ordinal);
+        }
     }
 
     public static TheoryData<string, Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]>> RsaKeysWithStaleCrtValues => new()
@@ -173,9 +262,11 @@ public class SshParsingErrorTests
         while (System.Numerics.BigInteger.GreatestCommonDivisor(e, phi) != 1)
             e += 2;
 
-        var d = new Org.BouncyCastle.Math.BigInteger(e.ToString()).ModInverse(new Org.BouncyCastle.Math.BigInteger(phi.ToString()));
-        return [key[N], e, System.Numerics.BigInteger.Parse(d.ToString()), key[Iqmp], key[P], key[Q]];
+        return [key[N], e, Inverse(e, phi), key[Iqmp], key[P], key[Q]];
     }
+
+    private static System.Numerics.BigInteger Inverse(System.Numerics.BigInteger value, System.Numerics.BigInteger modulus) =>
+        System.Numerics.BigInteger.Parse(new Org.BouncyCastle.Math.BigInteger(value.ToString()).ModInverse(new Org.BouncyCastle.Math.BigInteger(modulus.ToString())).ToString());
 
     // Go limits the public exponent to 24 bits for public keys and OpenSSH-format private keys
     // only; PKCS#1 and PKCS#8 keys go through its x509 package, which does not. openssl made
@@ -210,14 +301,20 @@ public class SshParsingErrorTests
     public void ParseSshRecipient_RsaWithAForbiddenExponent_ThrowsFormatException(string why, uint exponent, string message)
     {
         _ = why;
-        var modulus = ((RsaKeyParameters)Rsa2048.Public).Modulus.ToByteArray();
-        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(Mpint(exponent)), .. Field(modulus)];
+        var modulus = ((RsaKeyParameters)Rsa2048.Public).Modulus;
 
-        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne($"ssh-rsa {Convert.ToBase64String(wire)}"));
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(RsaPublicKey(modulus, exponent)));
 
         // Go's words, not BouncyCastle's ("RSA publicExponent is even"), which got there first once.
         Assert.Contains(message, ex.Message);
     }
+
+    // The smallest and the largest exponent Go's ssh package reads.
+    [Theory]
+    [InlineData(3)]
+    [InlineData((1 << 24) - 1)]
+    public void ParseSshRecipient_RsaWithAnExponentAtTheLimit_IsRead(uint exponent) =>
+        Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(RsaPublicKey(((RsaKeyParameters)Rsa2048.Public).Modulus, exponent)));
 
     // x/crypto ssh, parseRSA: "ssh: rsa modulus too large" past 16384 bits, the largest key
     // ssh-keygen makes. Both sides of the line, so the limit is neither off nor off by one.
@@ -250,9 +347,9 @@ public class SshParsingErrorTests
 
     private static string RsaPublicKeyWithAModulusOf(int bits) => RsaPublicKey(SshKeys.NoSmallFactors(bits));
 
-    private static string RsaPublicKey(Org.BouncyCastle.Math.BigInteger modulus)
+    private static string RsaPublicKey(Org.BouncyCastle.Math.BigInteger modulus, uint exponent = 65537)
     {
-        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(Mpint(65537)), .. Field(modulus.ToByteArray())];
+        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(Mpint(exponent)), .. Field(modulus.ToByteArray())];
         return $"ssh-rsa {Convert.ToBase64String(wire)}";
     }
 
@@ -262,7 +359,7 @@ public class SshParsingErrorTests
     public void ParseSshRecipient_RsaModulusThatIsPrime_IsRead() =>
         Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(RsaPublicKey(SshKeys.Prime2048)));
 
-    public static TheoryData<string, string> RsaPrivateKeys => new()
+    private static readonly Dictionary<string, string> RsaPems = new()
     {
         { "openssh", SshFixture("rsa_plain") },
         { "openssh, read by SSH.NET", SshFixture("rsa_plain_leading_zeros") },
@@ -270,13 +367,15 @@ public class SshParsingErrorTests
         { "pkcs#8", SshFixture("rsa_pkcs8_large_exponent") },
     };
 
+    public static TheoryData<string> RsaPrivateKeys => [.. RsaPems.Keys];
+
     // The modulus of a private key is p times q, never prime, so only the time shows the test:
     // reading the key, recipient and all, takes a fraction of what testing it once does.
     [Theory]
     [MemberData(nameof(RsaPrivateKeys))]
-    public void ParseSshIdentity_Rsa_DoesNotTestTheModulusForBeingPrime(string format, string pem)
+    public void ParseSshIdentity_Rsa_DoesNotTestTheModulusForBeingPrime(string format)
     {
-        _ = format;
+        var pem = RsaPems[format];
         var modulus = ((RsaPrivateCrtKeyParameters)SshKeyParser.ParsePrivateKey(pem).privateKey).Modulus;
         var testing = Fastest(() => Org.BouncyCastle.Math.Primes.EnhancedMRProbablePrimeTest(modulus, new SecureRandom(), 1));
 
@@ -380,17 +479,7 @@ public class SshParsingErrorTests
     /// </summary>
     private static string RsaKey(Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]> change)
     {
-        var pem = SshFixture("rsa_plain");
-        var blob = Convert.FromBase64String(string.Concat(pem.Split('\n').Where(line => !line.StartsWith("-----"))));
-
-        // The magic, then the cipher, the KDF, its options and the key count, then the public key.
-        var offset = "openssh-key-v1\0".Length;
-        for (var field = 0; field < 3; field++)
-            ReadField(blob, ref offset);
-        offset += 4;
-        var beforeTheKeys = blob[..offset];
-        var publicKey = ReadField(blob, ref offset);
-        var section = ReadField(blob, ref offset);
+        var (beforeTheKeys, publicKey, section) = OpenSshParts("rsa_plain");
 
         var position = 8;
         var keyType = ReadField(section, ref position);
@@ -403,6 +492,20 @@ public class SshParsingErrorTests
         byte[] padding = [.. Enumerable.Range(1, (8 - changed.Length % 8) % 8).Select(i => (byte)i)];
 
         return Pem("OPENSSH PRIVATE KEY", [.. beforeTheKeys, .. Field(publicKey), .. Field([.. changed, .. padding])]);
+    }
+
+    // An unprotected OpenSSH key file: the magic, the cipher, the KDF, its options and the key
+    // count, then the public key, then the private section.
+    private static (byte[] BeforeTheKeys, byte[] PublicKey, byte[] Section) OpenSshParts(string fixture)
+    {
+        var blob = Convert.FromBase64String(string.Concat(SshFixture(fixture).Split('\n').Where(line => !line.StartsWith("-----"))));
+
+        var offset = "openssh-key-v1\0".Length;
+        for (var field = 0; field < 3; field++)
+            ReadField(blob, ref offset);
+        offset += 4;
+
+        return (blob[..offset], ReadField(blob, ref offset), ReadField(blob, ref offset));
     }
 
     private static string SshFixture(string name) =>

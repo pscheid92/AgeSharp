@@ -2,7 +2,10 @@ BENCH_PROJ = Age.Benchmarks/Age.Benchmarks.csproj
 FUZZ_PROJ = Age.Fuzz/Age.Fuzz.csproj
 FUZZ_SECONDS ?= 60
 
-.PHONY: all build test bench bench-filter bench-list fuzz clean
+# What the interop tests run. Without one of these its tests are skipped, and a skipped test catches nothing.
+INTEROP_TOOLS = age age-keygen age-plugin-batchpass age-plugin-tagtest rage go-age-oracle
+
+.PHONY: all build test bench bench-filter bench-list fuzz mutation clean
 
 all: build
 
@@ -28,6 +31,13 @@ bench-list:
 # Fuzz every target for FUZZ_SECONDS each, in parallel (usage: make fuzz FUZZ_SECONDS=900; see Age.Fuzz/README.md)
 fuzz:
 	dotnet run -c Release --project $(FUZZ_PROJ) -- run --seconds $(FUZZ_SECONDS)
+
+# Change the security-critical code in one place at a time and see whether a test fails. Takes hours; for
+# one file: make mutation F=Streaming/DecryptStream.cs (see docs/MUTATION_TESTING.md)
+mutation:
+	@for tool in $(INTEROP_TOOLS); do command -v $$tool > /dev/null || { echo "$$tool is not on PATH: see Interop tests in README.md"; exit 1; }; done
+	dotnet tool restore
+	cd Age && DOTNET_GCHeapHardLimit=0xC0000000 dotnet stryker --break-on-initial-test-failure $(if $(F),--mutate '$(F)')
 
 clean:
 	rm -rf Age/bin Age.Tests/bin Age.TestKit/bin Age.Benchmarks/bin Age.Fuzz/bin \
