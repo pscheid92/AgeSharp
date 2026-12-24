@@ -40,8 +40,8 @@ recipients, HPKE, encrypted identity files, and the SSH recipients and identitie
 
 ## What survives
 
-169 changes survive, each because it makes no difference that a test could see. In a report,
-compare a file's *Undetected* with the number after its name here.
+In a run on macOS, 169 changes survive, each because it makes no difference that a test could see.
+In a report, compare a file's *Undetected* with the number after its name here.
 
 The reasons:
 

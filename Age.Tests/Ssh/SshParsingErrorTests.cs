@@ -162,10 +162,14 @@ public class SshParsingErrorTests
     // The fields of an RSA private key, in the order the OpenSSH format states them.
     private const int N = 0, E = 1, D = 2, Iqmp = 3, P = 4, Q = 5;
 
+    // BouncyCastle refuses the key, and SSH.NET is asked. On macOS it reads the key, so the error is the
+    // library's own. On Linux and Windows the system refuses it there too, so it is BouncyCastle's.
+    private static string ReadBySshNet(string error) => OperatingSystem.IsMacOS() ? error : InvalidOpenSshKey;
+
     public static TheoryData<string, Func<System.Numerics.BigInteger[], System.Numerics.BigInteger[]>, string> ImpossibleRsaKeys => new()
     {
         { "even public exponent", key => With(key, E, key[E] + 1), IncorrectExponent },
-        { "public exponent 0", key => With(key, E, 0), IncorrectExponent },
+        { "public exponent 0", key => With(key, E, 0), ReadBySshNet(IncorrectExponent) },
         { "public exponent 1", key => With(key, E, 1), IncorrectExponent },
         { "private exponent 0", key => With(key, D, 0), PartsOfDifferentKeys },
         { "private exponent of another key", key => With(key, D, key[D] + 2), PartsOfDifferentKeys },
@@ -173,7 +177,7 @@ public class SshParsingErrorTests
         { "private exponent for the second prime only", key => With(key, D, key[D] + key[Q] - 1), PartsOfDifferentKeys },
         { "even modulus", key => With(key, N, key[N] + 1), InvalidOpenSshKey },
         { "modulus 0", key => With(key, N, 0), InvalidOpenSshKey },
-        { "modulus of another key", key => With(key, N, key[N] + 2), PartsOfDifferentKeys },
+        { "modulus of another key", key => With(key, N, key[N] + 2), ReadBySshNet(PartsOfDifferentKeys) },
         { "prime 0", key => With(key, P, 0), InvalidOpenSshKey },
         { "prime 1", key => With(key, P, 1), InvalidOpenSshKey },
         { "prime 2", key => With(key, P, 2), InvalidOpenSshKey },
