@@ -20,6 +20,10 @@ internal static class AgeCli
     public static byte[] Encrypt(byte[] plaintext, bool armored, params string[] recipients) =>
         Age.Encrypt(plaintext, armored, recipients);
 
+    /// <summary>Encrypts <paramref name="plaintext"/> with the reference age CLI to the given recipients-file contents.</summary>
+    public static byte[] EncryptToRecipientsFile(byte[] plaintext, string recipientsFileText) =>
+        Age.EncryptToRecipientsFile(plaintext, recipientsFileText);
+
     /// <summary>Runs the reference age CLI expecting it to refuse: its error.</summary>
     public static string Refuses(params string[] args) =>
         Age.Refuses(args);

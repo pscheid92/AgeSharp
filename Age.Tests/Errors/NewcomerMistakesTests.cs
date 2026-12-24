@@ -94,7 +94,7 @@ public class NewcomerMistakesTests
     {
         var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne("NOT-A-VALID-RECIPIENT"));
 
-        Assert.Equal("unrecognized recipient: NOT-A-VALID-RECIPIENT", ex.Message);
+        Assert.Equal("unrecognized recipient: \"NOT-A-VALID-RECIPIENT\"", ex.Message);
     }
 
     [Fact]

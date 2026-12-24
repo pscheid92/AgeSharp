@@ -6,9 +6,9 @@ namespace AgeSharp.Format.Headers;
 /// </summary>
 /// <remarks>
 /// <see cref="PrefillAsync"/> reads the whole header asynchronously up front, after which
-/// parsing reads only buffered lines and does no I/O. It stops after the MAC line: the first line
-/// that starts with <c>---</c>, since stanza lines start with <c>-&gt; </c> and body lines are
-/// base64. The stream is then left at the payload nonce, as a synchronous read leaves it.
+/// parsing reads only buffered lines and does no I/O. It stops where the header ends
+/// (<see cref="HeaderLineFramer.HeaderEndsWith"/>), after the MAC line. The stream is then left at
+/// the payload nonce, as a synchronous read leaves it.
 /// </remarks>
 internal sealed class HeaderReader(Stream stream, AgeDecryptOptions? options = null)
 {
@@ -62,7 +62,7 @@ internal sealed class HeaderReader(Stream stream, AgeDecryptOptions? options = n
 
             lines.Enqueue(line);
 
-            if (line.StartsWith("---", StringComparison.Ordinal))
+            if (_framer.HeaderEndsWith(line))
                 break;
         }
 

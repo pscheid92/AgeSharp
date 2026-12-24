@@ -122,9 +122,9 @@ Compared with preview.7, for the parts of the API that carried over.
 - `NoIdentityMatchException.Message` shows at most eight stanza types of 32 characters
   each; `StanzaTypes` holds them all, in full.
 - `Recipients.Parse` and `Identities.Parse` name a line they refuse by its number, and no
-  longer repeat the line. `Recipients.ParseOne` still names its argument, unless it is an
-  identity (`AGE-SECRET-KEY-…`, `AGE-PLUGIN-…`, or a PEM private key): then it says so,
-  without the key.
+  longer repeat the line. `Recipients.ParseOne` still names its argument, quoted and cut to a
+  length, unless it is an identity (`AGE-SECRET-KEY-…`, `AGE-PLUGIN-…`, or a PEM private key):
+  then it says so, without the key.
 - Mistakes a first-time user makes are named: a wrong passphrase for a file is
   `incorrect passphrase` in its `NoIdentityMatchException`, as go-age words it; a recipient
   given to an identity's `Parse` is called a recipient (it said "must be uppercase"); a key
@@ -135,8 +135,13 @@ Compared with preview.7, for the parts of the API that carried over.
   (without repeating it), a recipient or SSH public key given to an identity parser, a key
   of another type (with the parser that reads it), and a whole recipients or identity file
   given where one key is expected (with `Recipients.Parse` or `Identities.Parse`).
-- A file whose first line is not an age version line is "not an age file", as go-age's
-  "unexpected intro"; "unsupported version" is kept for `age-encryption.org/` lines.
+- A file that does not start with an age version line is "not an age file", as go-age's
+  "unexpected intro", whatever it is and however it is read. A picture was only "non-ASCII
+  byte 0x89 in header", and text without a line end "no trailing newline". "unsupported
+  version" is kept for `age-encryption.org/` lines.
+- An identity given where the encrypted file belongs, or a key file that was never encrypted
+  given to `EncryptedIdentityFile`, is no longer repeated in the error: the message showed the
+  file's first line, and that was the key.
 - A payload chunk that fails says the file is damaged, tampered with or cut short (it said
   "(final=True)"), and a file that ends after its header says so.
 - The SSH recipients' `ToString` gives the `authorized_keys` line without a comment, which
@@ -155,6 +160,10 @@ Compared with preview.7, for the parts of the API that carried over.
 - An even RSA exponent, in a public key or a PKCS#1 key, is refused in Go's words
   ("incorrect public exponent").
 - An indented armor begin line, and non-ASCII in a Bech32 key, are refused.
+- Whitespace around armor is what Unicode calls whitespace, in UTF-8: a line of vertical tabs,
+  form feeds or no-break spaces before it or after it no longer has the file refused.
+- A line of a recipients or identity file may end in one CR before its LF. One that ends in
+  more is refused, unless it is a comment or an SSH public key.
 - An `ssh-ed25519` stanza's share is checked before its tag, and one whose body is not 32
   bytes is no match rather than an error.
 - An SSH RSA identity under 2048 bits has a `Recipient` (the property threw

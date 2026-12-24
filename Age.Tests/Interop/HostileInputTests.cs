@@ -94,48 +94,9 @@ public class HostileInputTests(ITestOutputHelper output)
         Assert.True(offences.Count == 0, $"{offences.Count} parses failed with something else; first: {offences.FirstOrDefault()}");
     }
 
-    // Every way a file can be read, each driven to its end.
-    private static IEnumerable<(string, Func<byte[], Task>)> Ways(Identities with) =>
+    private static IEnumerable<(string Way, Func<byte[], Task> Read)> Ways(Identities with) =>
     [
-        ("Decrypt", f => { with.Decrypt(f); return Task.CompletedTask; }),
-        ("Decrypt from a pipe", f => { with.Decrypt(new NonSeekableStream(new MemoryStream(f)), Stream.Null); return Task.CompletedTask; }),
-        ("DecryptAsync from a pipe", f => with.DecryptAsync(new NonSeekableStream(new MemoryStream(f)), Stream.Null)),
-        ("the seekable reader", f =>
-        {
-            using var reader = with.DecryptReader(new MemoryStream(f));
-            reader.CopyTo(Stream.Null);
-
-            if (reader.CanSeek && reader.Length > 10)
-            {
-                reader.Position = reader.Length / 2;
-                reader.ReadAtLeast(new byte[100], 1, throwOnEndOfStream: false);
-            }
-
-            return Task.CompletedTask;
-        }),
-        ("the async seekable reader", async f =>
-        {
-            await using var reader = await with.DecryptReaderAsync(new MemoryStream(f));
-            await reader.CopyToAsync(Stream.Null);
-        }),
-        ("Decrypt, pushed", f =>
-        {
-            with.Decrypt(writer =>
-            {
-                for (var at = 0; at < f.Length; at += 997)
-                    writer.Write(f, at, Math.Min(997, f.Length - at));
-            }, Stream.Null);
-
-            return Task.CompletedTask;
-        }),
-        ("DecryptAsync, pushed", f => with.DecryptAsync(async (writer, _) => await writer.WriteAsync(f), Stream.Null)),
-        ("DecryptDetached", f =>
-        {
-            with.DecryptDetached(new MemoryStream(f), new MemoryStream(f), Stream.Null);
-            return Task.CompletedTask;
-        }),
-        ("AgeHeader.Read", f => { AgeHeader.Read(new MemoryStream(f)); return Task.CompletedTask; }),
-        ("AgeHeader.ReadAsync", async f => await AgeHeader.ReadAsync(new NonSeekableStream(new MemoryStream(f)))),
+        .. WaysToRead.All(with),
         ("Armor.Decode", f =>
         {
             if (f.AsSpan().TrimStart(" \t\r\n"u8).StartsWith("-----BEGIN"u8))

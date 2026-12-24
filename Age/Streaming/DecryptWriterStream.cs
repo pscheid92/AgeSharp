@@ -216,13 +216,13 @@ internal sealed class DecryptWriterStream(Stream destination, Identities identit
         return false;
     }
 
-    // The header is collected up to its MAC line, the first that starts with "---", then parsed
-    // and unwrapped whole, as the reading side's prefill does.
+    // The header is collected to its end, then parsed and unwrapped whole, as the reading side's
+    // prefill does.
     private ReadOnlySpan<byte> FeedHeader(ReadOnlySpan<byte> binary)
     {
         for (var i = 0; i < binary.Length; i++)
         {
-            if (_headerLines.Feed(binary[i]) is { } line && line.StartsWith("---", StringComparison.Ordinal))
+            if (_headerLines.Feed(binary[i]) is { } line && _headerLines.HeaderEndsWith(line))
             {
                 Unlock();
                 return binary[(i + 1)..];

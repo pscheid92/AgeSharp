@@ -8,8 +8,6 @@ namespace AgeSharp.Format.Headers;
 
 internal sealed class Header
 {
-    private const string VersionLine = "age-encryption.org/v1";
-
     public List<Stanza> Stanzas { get; } = new();
     public byte[] Mac { get; private set; } = [];
 
@@ -24,18 +22,8 @@ internal sealed class Header
 
         var versionLine = reader.ReadLine() ?? throw new AgeFormatException("empty input: no age header (a stream written to just before must be rewound to be read)");
 
-        if (versionLine != VersionLine)
-            throw new AgeFormatException(
-                // Armor reaches here only where it is not expected, as a detached header, which is
-                // binary by definition. Reporting its BEGIN marker as an "unsupported version"
-                // would send people looking for a version problem that does not exist.
-                versionLine.TrimStart().StartsWith("-----BEGIN AGE ENCRYPTED FILE-----", StringComparison.Ordinal)
-                    ? "input is ASCII-armored where a binary age header was expected; a detached header is never armored"
-                    // A version line of another age version names the version; anything else is
-                    // not an age file at all, as go-age says ("unexpected intro").
-                    : versionLine.StartsWith("age-encryption.org/", StringComparison.Ordinal)
-                        ? $"unsupported version: {UntrustedText.Quote(versionLine)}"
-                        : $"not an age file: its first line is {UntrustedText.Quote(versionLine)}, not \"{VersionLine}\"");
+        if (versionLine != VersionLine.V1)
+            throw VersionLine.Refused(versionLine);
 
         while (true)
         {
@@ -118,7 +106,7 @@ internal sealed class Header
         var headerStream = new MemoryStream();
         var writer = new StreamWriter(headerStream, leaveOpen: true) { NewLine = "\n" };
 
-        writer.Write(VersionLine);
+        writer.Write(VersionLine.V1);
         writer.Write('\n');
         writer.Flush();
 

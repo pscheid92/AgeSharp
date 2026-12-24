@@ -1,3 +1,4 @@
+using System.Text;
 using AgeSharp;
 using Xunit;
 
@@ -108,7 +109,7 @@ public class ArmoredOnAPipeTests
     public void AnActuallyUnsupportedVersion_StillReportsTheVersion()
     {
         using var identity = X25519Identity.Generate();
-        var file = System.Text.Encoding.ASCII.GetBytes("age-encryption.org/v2\n--- AAAA\n");
+        var file = Encoding.ASCII.GetBytes("age-encryption.org/v2\n--- AAAA\n");
 
         var ex = Assert.Throws<AgeFormatException>(() => new Identities(identity).Decrypt(new Pipe(file), new MemoryStream()));
 
@@ -116,11 +117,14 @@ public class ArmoredOnAPipeTests
     }
 
     // A detached header is binary by definition; armor there is named, not blamed on the version.
-    [Fact]
-    public void AnArmoredDetachedHeader_IsNamedAsArmor()
+    [Theory]
+    [InlineData("", "\n")]
+    [InlineData("", "\r\n")]
+    [InlineData("  ", "\n")]
+    public void AnArmoredDetachedHeader_IsNamedAsArmor(string indent, string lineEnd)
     {
         using var identity = X25519Identity.Generate();
-        var armored = Encrypt(identity, armor: true);
+        var armored = Encoding.ASCII.GetBytes(indent + Encoding.ASCII.GetString(Encrypt(identity, armor: true)).ReplaceLineEndings(lineEnd));
 
         var ex = Assert.Throws<AgeFormatException>(() =>
             new Identities(identity).DecryptDetached(new MemoryStream(armored), new MemoryStream(), new MemoryStream()));

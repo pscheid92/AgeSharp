@@ -766,10 +766,11 @@ public class AsciiArmorTests
         Assert.Contains("exceeds", ex.Message);
     }
 
-    // Emits an unbounded sequence of identical short lines ("xxx…\n"), each below
-    // the per-line cap, so only the total-header cap can terminate a read loop.
+    // Emits a version line, then an unbounded sequence of identical short lines ("xxx…\n"), each
+    // below the per-line cap, so only the total-header cap can terminate a read loop.
     private sealed class RepeatingLineStream(int lineLength) : Stream
     {
+        private static readonly byte[] VersionLine = "age-encryption.org/v1\n"u8.ToArray();
         private readonly byte[] _line = BuildLine(lineLength);
         private long _pos;
 
@@ -783,9 +784,8 @@ public class AsciiArmorTests
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            for (var i = 0; i < count; i++)
-                buffer[offset + i] = _line[(_pos + i) % _line.Length];
-            _pos += count;
+            for (var i = 0; i < count; i++, _pos++)
+                buffer[offset + i] = _pos < VersionLine.Length ? VersionLine[_pos] : _line[(_pos - VersionLine.Length) % _line.Length];
             return count;
         }
 

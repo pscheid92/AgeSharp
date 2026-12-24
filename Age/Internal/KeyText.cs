@@ -18,9 +18,12 @@ internal static class KeyText
     /// case. Such text is never repeated in an error: it would put the key in a log.
     /// </summary>
     public static bool HoldsASecretKey(string s) =>
+        HoldsAnIdentity(s) || s.Contains("-----BEGIN", StringComparison.Ordinal);
+
+    /// <summary>Whether the text holds an age identity, anywhere in it, in either case.</summary>
+    public static bool HoldsAnIdentity(string s) =>
         s.Contains("AGE-SECRET-KEY-", StringComparison.OrdinalIgnoreCase)
-        || s.Contains("AGE-PLUGIN-", StringComparison.OrdinalIgnoreCase)
-        || s.Contains("-----BEGIN", StringComparison.Ordinal);
+        || s.Contains("AGE-PLUGIN-", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether the text is a file rather than one key: a comment line, or more than one line

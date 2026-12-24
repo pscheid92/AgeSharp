@@ -16,11 +16,11 @@ internal sealed class ArmorDecoder
     public const int MaxDecodedPerLine = 48;
 
     private const int ColumnsPerLine = 64;
-    private const string BeginMarker = "-----BEGIN AGE ENCRYPTED FILE-----";
 
     private const string Base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     private static readonly SearchValues<byte> Base64Bytes = SearchValues.Create(Encoding.ASCII.GetBytes(Base64Alphabet + "="));
+    private static ReadOnlySpan<byte> BeginMarkerBytes => "-----BEGIN AGE ENCRYPTED FILE-----"u8;
     private static ReadOnlySpan<byte> EndMarkerBytes => "-----END AGE ENCRYPTED FILE-----"u8;
 
     private Stage _stage = Stage.BeforeBegin;
@@ -49,7 +49,7 @@ internal sealed class ArmorDecoder
         switch (_stage)
         {
             case Stage.BeforeBegin:
-                TakeLineBeforeBegin(Text(line.Text));
+                TakeLineBeforeBegin(line.Text);
                 return 0;
 
             case Stage.Body when line.Text.SequenceEqual(EndMarkerBytes):
@@ -78,11 +78,11 @@ internal sealed class ArmorDecoder
         }
     }
 
-    // Leading whitespace is allowed: blank lines are skipped, then the marker line is trimmed at
-    // its start. Only the blank lines count against the allowance, as in go-age.
-    private void TakeLineBeforeBegin(string line)
+    // Whitespace is allowed on lines of its own, which count against the allowance with one byte
+    // for their end, as in go-age.
+    private void TakeLineBeforeBegin(ReadOnlySpan<byte> line)
     {
-        if (line.AsSpan().Trim().Length == 0)
+        if (AsciiArmor.IsWhitespace(line))
         {
             if ((_leadingWhitespace += line.Length + 1) > AgeLimits.MaxArmorWhitespaceBytes)
                 throw new AgeFormatException(
@@ -93,8 +93,8 @@ internal sealed class ArmorDecoder
 
         // Exactly, as go-age reads it: whitespace may stand on lines of its own before the marker,
         // not in front of it.
-        if (line != BeginMarker)
-            throw new AgeFormatException($"expected begin marker, got: {UntrustedText.Quote(line)}");
+        if (!line.SequenceEqual(BeginMarkerBytes))
+            throw new AgeFormatException($"expected begin marker, got: {UntrustedText.Quote(Text(line))}");
 
         _stage = Stage.Body;
     }
@@ -123,26 +123,16 @@ internal sealed class ArmorDecoder
     }
 
     // After the footer only whitespace may follow, and less than go-age's allowance of it
-    // (armor.go reads at most that much and rejects a full read). Counted byte by byte, line
-    // endings included, as the bytes arrived.
+    // (armor.go reads at most that much and rejects a full read). Counted in bytes, line endings
+    // included, as they arrived.
     private void TakeLineAfterEnd(ArmorLine line)
     {
-        foreach (var c in Text(line.Text))
-            TakeTrailing(c);
-
-        if (line.EndedWithCr)
-            TakeTrailing('\r');
-
-        if (line.EndedWithLf)
-            TakeTrailing('\n');
-    }
-
-    private void TakeTrailing(char c)
-    {
-        if (c is not (' ' or '\t' or '\r' or '\n'))
+        if (!AsciiArmor.IsWhitespace(line.Text))
             throw new AgeFormatException("trailing data after end marker");
 
-        if (++_trailingWhitespace >= AgeLimits.MaxArmorWhitespaceBytes)
+        _trailingWhitespace += line.Text.Length + (line.EndedWithCr ? 1 : 0) + (line.EndedWithLf ? 1 : 0);
+
+        if (_trailingWhitespace >= AgeLimits.MaxArmorWhitespaceBytes)
             throw new AgeFormatException(
                 $"{AgeLimits.MaxArmorWhitespaceBytes} or more bytes of whitespace after the armor footer");
     }
@@ -172,8 +162,8 @@ internal sealed class ArmorDecoder
             throw new AgeFormatException($"invalid character in armor body: 0x{line[invalid]:X2}");
     }
 
-    // The text of a line that is not on the hot path, or the part of one an error names. A byte
-    // outside ASCII becomes '?', as a StreamReader with Encoding.ASCII made it.
+    // The text of a line an error names. A byte outside ASCII becomes '?', as a StreamReader with
+    // Encoding.ASCII made it.
     private static string Text(ReadOnlySpan<byte> bytes) =>
         Encoding.ASCII.GetString(bytes);
 }
