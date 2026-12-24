@@ -94,7 +94,7 @@ internal sealed class ArmorDecoder
         // Exactly, as go-age reads it: whitespace may stand on lines of its own before the marker,
         // not in front of it.
         if (!line.SequenceEqual(BeginMarkerBytes))
-            throw new AgeFormatException($"expected begin marker, got: {UntrustedText.Quote(Text(line))}");
+            throw new AgeFormatException($"expected begin marker, got: {KeyText.QuoteLine(Text(line))}");
 
         _stage = Stage.Body;
     }

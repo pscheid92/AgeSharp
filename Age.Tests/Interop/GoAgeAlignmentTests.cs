@@ -125,7 +125,7 @@ public class GoAgeAlignmentTests
         using var key = X25519Identity.Generate();
         byte[] file = [.. before, .. Armored(key), .. after];
 
-        foreach (var (way, read) in WaysToRead.Decrypting(new Identities(key)).Append(("Armor.Decode", f => { Armor.Decode(new MemoryStream(f), Stream.Null); return Task.CompletedTask; })))
+        foreach (var (way, read) in WaysToRead.Decrypting(new Identities(key)).Append(WaysToRead.DecodingArmor))
         {
             var refusal = await Record.ExceptionAsync(() => read(file));
 

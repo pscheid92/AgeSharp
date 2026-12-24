@@ -139,9 +139,10 @@ Compared with preview.7, for the parts of the API that carried over.
   "unexpected intro", whatever it is and however it is read. A picture was only "non-ASCII
   byte 0x89 in header", and text without a line end "no trailing newline". "unsupported
   version" is kept for `age-encryption.org/` lines.
-- An identity given where the encrypted file belongs, or a key file that was never encrypted
-  given to `EncryptedIdentityFile`, is no longer repeated in the error: the message showed the
-  file's first line, and that was the key.
+- An identity given in the wrong place is no longer repeated in the error: a key file where the
+  encrypted file belongs, or one that was never encrypted given to `EncryptedIdentityFile`; a
+  key on a line of the header that is no stanza; and a key where armor begins. The message
+  showed that line, and so the key. go-age hides a key in the file's first line only.
 - A payload chunk that fails says the file is damaged, tampered with or cut short (it said
   "(final=True)"), and a file that ends after its header says so.
 - The SSH recipients' `ToString` gives the `authorized_keys` line without a comment, which

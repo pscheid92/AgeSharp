@@ -45,6 +45,10 @@ internal static class WaysToRead
         ("DecryptAsync, pushed", f => with.DecryptAsync(async (writer, _) => await writer.WriteAsync(f), Stream.Null)),
     ];
 
+    /// <summary>The one that takes armor and nothing else.</summary>
+    public static (string Way, Func<byte[], Task> Read) DecodingArmor =>
+        ("Armor.Decode", f => { Armor.Decode(new MemoryStream(f), Stream.Null); return Task.CompletedTask; });
+
     /// <summary>
     /// Those, and the ways that take the file for a detached header, or read no further than its
     /// header.

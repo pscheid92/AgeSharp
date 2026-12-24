@@ -93,6 +93,24 @@ public class AgePluginProtocolTests
         Assert.Contains(message, Encoding.UTF8.GetString(outcome.Result.Body));
     }
 
+    // Its client shows that error, so an identity given where a recipient belongs is not in it.
+    [Fact]
+    public void AnIdentityGivenAsARecipient_IsNotRepeatedToTheClient()
+    {
+        var plugin = new AgePlugin("frood");
+        plugin.HandleRecipient(_ => new Frood());
+
+        var outcome = InProcessPlugin.Run(plugin, "recipient-v1", conn =>
+        {
+            var error = Request(conn, "add-recipient", Identity);
+            Reply(conn, "ok");
+            return error;
+        });
+
+        Assert.Equal("error", outcome.Result.Type);
+        Assert.Equal("this is an identity (a secret key), not a recipient; its recipient is what to encrypt to", Encoding.UTF8.GetString(outcome.Result.Body));
+    }
+
     [Fact]
     public void AnIdentityPluginWithoutAnIdentityHandler_RefusesIdentityV1()
     {

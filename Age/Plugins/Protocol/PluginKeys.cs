@@ -17,6 +17,21 @@ internal static class PluginKeys
     /// <exception cref="FormatException">The string is not a plugin recipient.</exception>
     public static (string Name, byte[] Data) ParseRecipient(string recipient)
     {
+        try
+        {
+            return DecodeRecipient(recipient);
+        }
+        catch (FormatException)
+        {
+            // An identity or a file in its place is called that, and a key is not repeated. Asked
+            // only of what is refused: a plugin's own name may start with "age-plugin-".
+            KeyText.RefuseWhatIsNotARecipient(recipient);
+            throw;
+        }
+    }
+
+    private static (string Name, byte[] Data) DecodeRecipient(string recipient)
+    {
         // Decoding folds the case, so the prefix is looked for in lowercase and the case of the
         // string as written is checked on its own.
         var (hrp, data) = Bech32.Decode(recipient);
