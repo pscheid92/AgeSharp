@@ -139,7 +139,9 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
         foreach (var raw in text.Split('\n'))
         {
             lineNumber++;
-            var line = raw.TrimEnd('\r');
+
+            // One CR belongs to the line's end, as in go-age (Go's bufio.ScanLines), and no more.
+            var line = raw.EndsWith('\r') ? raw[..^1] : raw;
 
             if (line.Length == 0 || line.StartsWith('#'))
                 continue;
@@ -181,7 +183,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
         // The argument is named, being the caller's own, unless it is a secret key given in the
         // wrong place: that would put the key in a log.
         return ParseKnown(s, plugins) ?? throw new FormatException(
-            $"unrecognized recipient: {(KeyText.NotARecipient(s) is var why && why.Length > 0 ? why : s)}");
+            $"unrecognized recipient: {(KeyText.NotARecipient(s) is var why && why.Length > 0 ? why : UntrustedText.Quote(s))}");
     }
 
     // The recipient, or null when the text is of no known type. Null rather than an exception,

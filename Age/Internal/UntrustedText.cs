@@ -36,6 +36,25 @@ internal static class UntrustedText
     }
 
     /// <summary>
+    /// The first bytes of what need not be text, in double quotes: ASCII as
+    /// <see cref="Quote"/> has it, and a byte outside it written out by its value.
+    /// </summary>
+    public static string QuoteStart(ReadOnlySpan<byte> bytes, int limit)
+    {
+        var quoted = new StringBuilder("\"");
+
+        foreach (var b in bytes[..Math.Min(bytes.Length, limit)])
+        {
+            if (b < 0x80)
+                Append(quoted, [(char)b], limit: 1, quoting: true);
+            else
+                quoted.Append(CultureInfo.InvariantCulture, $"\\x{b:x2}");
+        }
+
+        return quoted.Append('"').ToString();
+    }
+
+    /// <summary>
     /// The text with what cannot be seen written out, for a message that is itself someone
     /// else's sentence (a library's, a plugin's) rather than a value to set in quotes.
     /// </summary>

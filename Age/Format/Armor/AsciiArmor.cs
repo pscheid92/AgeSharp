@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using AgeSharp.Internal;
 
@@ -112,11 +113,11 @@ internal static class AsciiArmor
     /// </summary>
     public static bool? Decide(ReadOnlySpan<byte> prefix, ref int lookahead, AgeDecryptOptions options)
     {
-        var whitespace = prefix.IndexOfAnyExcept(" \t\r\n"u8);
+        var whitespace = LeadingWhitespace(prefix);
         var inputEnded = prefix.Length < lookahead;
         var bound = MaxWhitespaceLookahead(options);
 
-        if (whitespace < 0)
+        if (whitespace == prefix.Length)
         {
             // Whitespace to the end of what could be read: not armor if the input ended,
             // armor if there is too much of it to be anything else.
@@ -136,9 +137,28 @@ internal static class AsciiArmor
         if (inputEnded || prefix.Length - whitespace >= Marker.Length)
             return prefix[whitespace..].StartsWith(Marker);
 
-        // The whitespace left too little of the lookahead to hold the marker.
+        // The whitespace left too little of the lookahead to hold the marker, or a character of
+        // it is cut in two where the lookahead ends.
         lookahead = whitespace + Marker.Length;
         return null;
+    }
+
+    /// <summary>
+    /// Whether a line holds nothing but the whitespace allowed around armor: what Unicode calls
+    /// whitespace, in UTF-8, as go-age takes it (<c>bytes.TrimSpace</c>).
+    /// </summary>
+    public static bool IsWhitespace(ReadOnlySpan<byte> line) =>
+        LeadingWhitespace(line) == line.Length;
+
+    // How many bytes of whitespace there are before anything else.
+    private static int LeadingWhitespace(ReadOnlySpan<byte> bytes)
+    {
+        var length = 0;
+
+        while (Rune.DecodeFromUtf8(bytes[length..], out var character, out var size) == OperationStatus.Done && Rune.IsWhiteSpace(character))
+            length += size;
+
+        return length;
     }
 
     /// <summary>

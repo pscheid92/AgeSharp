@@ -69,6 +69,8 @@ public class GoAgeParsingTests
         ("as-is", k => k),
         ("trailing-lf", k => k + "\n"),
         ("trailing-crlf", k => k + "\r\n"),
+        ("trailing-cr", k => k + "\r"),
+        ("trailing-cr-crlf", k => k + "\r\r\n"),
         ("two-trailing-lf", k => k + "\n\n"),
         ("leading-lf", k => "\n" + k),
         ("leading-space", k => " " + k),
@@ -167,6 +169,10 @@ public class GoAgeParsingTests
         yield return ("x25519 and hybrid identities", $"{X25519Identity}\n{HybridIdentity}\n");
         yield return ("recipient, blank lines, comments", $"# created\n\n{keys["x25519-recipient"]}\n\n# end\n");
         yield return ("recipient lines with crlf", $"{keys["x25519-recipient"]}\r\n{keys["hybrid-recipient"]}\r\n");
+        yield return ("recipient, a line of one cr", $"\r\r\n{keys["x25519-recipient"]}\n");
+        yield return ("identity, a line of one cr", $"\r\r\n{X25519Identity}\n");
+        yield return ("recipient, a comment ending in cr crlf", $"# mine\r\r\n{keys["x25519-recipient"]}\n");
+        yield return ("identity, a comment ending in cr crlf", $"# mine\r\r\n{X25519Identity}\n");
         yield return ("identity among recipients", $"{keys["x25519-recipient"]}\n{X25519Identity}\n");
         yield return ("recipient among identities", $"{X25519Identity}\n{keys["x25519-recipient"]}\n");
         // Not native, but what the post-quantum file parsers are about.

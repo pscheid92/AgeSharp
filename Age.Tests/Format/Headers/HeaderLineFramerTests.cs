@@ -70,8 +70,9 @@ public class HeaderLineFramerTests
     {
         // As in go-age, one line may use whatever the header allows.
         var framer = new HeaderLineFramer();
-        var line = Feed(framer, [.. Enumerable.Repeat((byte)'a', AgeLimits.MaxHeaderBytes - 1), (byte)'\n']);
-        Assert.Single(line);
+        var versionLine = "age-encryption.org/v1\n"u8.ToArray();
+        var lines = Feed(framer, [.. versionLine, .. Enumerable.Repeat((byte)'a', AgeLimits.MaxHeaderBytes - versionLine.Length - 1), (byte)'\n']);
+        Assert.Equal(2, lines.Count);
 
         var ex = Assert.Throws<AgeFormatException>(() => framer.Feed((byte)'a'));
         Assert.Contains($"{AgeLimits.MaxHeaderBytes}", ex.Message);
@@ -87,6 +88,27 @@ public class HeaderLineFramerTests
         var cut = new HeaderLineFramer();
         Feed(cut, "cut"u8);
         Assert.Throws<AgeFormatException>(() => cut.FinishAtEnd());
+    }
+
+    // Whoever collects a header before parsing it stops at the MAC line, or at a first line that
+    // is not the version line: what follows that is not read, being no header.
+    [Theory]
+    [InlineData("age-encryption.org/v1\n-> X25519 ab\nAAAA\n--- mac\npayload\n", "--- mac")]
+    [InlineData("age-encryption.org/v1\nno stanza\n---\npayload\n", "---")]
+    [InlineData("age-encryption.org/v2\n-> X25519 ab\n--- mac\n", "age-encryption.org/v2")]
+    [InlineData("hello\nage-encryption.org/v1\n--- mac\n", "hello")]
+    [InlineData("\nhello\n", "")]
+    public async Task ACollectedHeader_EndsWithItsMacLine_OrWithAFirstLineThatIsNoVersionLine(string input, string last)
+    {
+        var bytes = Encoding.ASCII.GetBytes(input);
+        var framer = new HeaderLineFramer();
+        var line = bytes.Select(framer.Feed).First(l => l is not null && framer.HeaderEndsWith(l));
+        var stream = new MemoryStream(bytes);
+
+        await new HeaderReader(stream).PrefillAsync(CancellationToken.None);
+
+        Assert.Equal(last, line);
+        Assert.Equal(input.IndexOf(last + "\n", StringComparison.Ordinal) + last.Length + 1, stream.Position);
     }
 
     // The prefill must not drop a cut-off last line silently: the parse would then report a

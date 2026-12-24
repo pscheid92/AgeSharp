@@ -107,7 +107,9 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
             foreach (var raw in text.Split('\n'))
             {
                 lineNumber++;
-                var line = raw.TrimEnd('\r');
+
+                // One CR belongs to the line's end, as in go-age (Go's bufio.ScanLines), and no more.
+                var line = raw.EndsWith('\r') ? raw[..^1] : raw;
 
                 if (line.Length == 0 || line.StartsWith('#'))
                     continue;

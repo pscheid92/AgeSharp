@@ -58,6 +58,18 @@ public class UntrustedTextInErrorsTests
         Assert.Equal($"\"{new string('A', UntrustedText.Limit)}…\" (1000000 characters)", quoted);
     }
 
+    // Bytes that need not be text, as Go's %q writes a string that is not valid UTF-8. Cut
+    // without a mark: they are called the start of something.
+    [Fact]
+    public void QuoteStart_WritesOutBytesOutsideAscii()
+    {
+        byte[] bytes = [.. "a\"\\\n\0"u8, 0x7F, 0x80, 0xE9, .. "end"u8];
+
+        Assert.Equal("\"a\\\"\\\\\\n\\x00\\x7f\\x80\\xe9end\"", UntrustedText.QuoteStart(bytes, limit: 100));
+        Assert.Equal("\"a\\\"\"", UntrustedText.QuoteStart(bytes, limit: 2));
+        Assert.Equal("\"\"", UntrustedText.QuoteStart([], limit: 2));
+    }
+
     [Fact]
     public void Escape_IsTheSameWithoutTheQuotes()
     {
@@ -124,6 +136,24 @@ public class UntrustedTextInErrorsTests
 
         Assert.Equal(type, Assert.Single(ex.StanzaTypes));
         AssertFitForATerminal(ex);
+    }
+
+    // --- a recipient --------------------------------------------------------------------------
+
+    [Fact]
+    public void ARecipientOfNoKnownType_IsQuotedInTheError()
+    {
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(Hostile + "evil"));
+
+        Assert.Equal("unrecognized recipient: \"\\x1b[2J\\x1b]0;owned\\x07evil\"", ex.Message);
+    }
+
+    [Fact]
+    public void AVeryLongRecipientOfNoKnownType_DoesNotMakeAVeryLongMessage()
+    {
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(new string('x', 5_000)));
+
+        Assert.Equal($"unrecognized recipient: \"{new string('x', UntrustedText.Limit)}…\" (5000 characters)", ex.Message);
     }
 
     // --- an SSH key ---------------------------------------------------------------------------

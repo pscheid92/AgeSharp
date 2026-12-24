@@ -6,8 +6,9 @@ namespace AgeSharp.Format.Headers;
 
 /// <summary>
 /// Splits header bytes into lines, fed one byte at a time and never touching a stream: what a
-/// header line may contain, how large the header may grow, and the raw bytes the MAC covers.
-/// Where the bytes come from (a synchronous read, an asynchronous one) is the reader's business.
+/// header line may contain, how large the header may grow, where it ends, and the raw bytes the
+/// MAC covers. Where the bytes come from (a synchronous read, an asynchronous one) is the
+/// reader's business.
 /// </summary>
 /// <remarks>
 /// The plugin protocol's lines are split by the same rules (<see cref="ForStanzasAlone"/>),
@@ -47,7 +48,7 @@ internal sealed class HeaderLineFramer
         if (_raw is not null)
         {
             if (_raw.Length >= _maxHeaderBytes)
-                throw new AgeFormatException($"header exceeds {_maxHeaderBytes} bytes");
+                throw Refused($"header exceeds {_maxHeaderBytes} bytes");
 
             _raw.WriteByte(b);
         }
@@ -65,9 +66,9 @@ internal sealed class HeaderLineFramer
         switch (b)
         {
             case (byte)'\r':
-                throw new AgeFormatException("CR characters are not allowed");
+                throw Refused("CR characters are not allowed");
             case > 127:
-                throw new AgeFormatException($"non-ASCII byte 0x{b:X2} in header");
+                throw Refused($"non-ASCII byte 0x{b:X2} in header");
         }
 
         _line.Add(b);
@@ -77,5 +78,21 @@ internal sealed class HeaderLineFramer
     /// <summary>Ends the input: null at a line boundary.</summary>
     /// <exception cref="AgeFormatException">The input ended partway through a line.</exception>
     public string? FinishAtEnd() =>
-        _line.Count == 0 ? null : throw new AgeFormatException("unexpected end of stream (no trailing newline)");
+        _line.Count == 0 ? null : throw Refused("unexpected end of stream (no trailing newline)");
+
+    /// <summary>
+    /// Whether <paramref name="line"/>, the one just taken, ends the header, for whoever collects
+    /// a header before parsing it. The MAC line does, the first that starts with <c>---</c>:
+    /// stanza lines start with <c>-&gt; </c>, and body lines are base64. So does a first line, with
+    /// nothing before it, that is not the version line: the file is refused for it, whatever follows.
+    /// </summary>
+    public bool HeaderEndsWith(string line) =>
+        line.StartsWith("---", StringComparison.Ordinal)
+        || (line != VersionLine.V1 && RawBytes.Length == line.Length + 1);
+
+    // The rule a line breaks is what is wrong with a header, unless it does not even start as one:
+    // then the input is something else, and that is what is said. Of lines that are not a header's
+    // no bytes are kept, so for them it is always the rule.
+    private AgeFormatException Refused(string brokenRule) =>
+        VersionLine.RefusedUnfinished(RawBytes) ?? new AgeFormatException(brokenRule);
 }

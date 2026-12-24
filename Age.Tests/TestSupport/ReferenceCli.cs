@@ -17,25 +17,30 @@ internal sealed class ReferenceCli(string name, IReadOnlyDictionary<string, stri
     public bool Available => Path is not null;
 
     /// <summary>Encrypts <paramref name="plaintext"/> to one or more recipients.</summary>
-    public byte[] Encrypt(byte[] plaintext, bool armored, params string[] recipients)
+    public byte[] Encrypt(byte[] plaintext, bool armored, params string[] recipients) =>
+        Encrypt(plaintext, [.. armored ? new[] { "-a" } : [], .. recipients.SelectMany(recipient => new[] { "-r", recipient })]);
+
+    /// <summary>Encrypts <paramref name="plaintext"/> to the given recipients-file contents.</summary>
+    public byte[] EncryptToRecipientsFile(byte[] plaintext, string recipientsFileText)
+    {
+        var recipients = WriteTemp(Encoding.UTF8.GetBytes(recipientsFileText));
+        try
+        {
+            return Encrypt(plaintext, ["-R", recipients]);
+        }
+        finally
+        {
+            TryDelete(recipients);
+        }
+    }
+
+    private byte[] Encrypt(byte[] plaintext, IEnumerable<string> to)
     {
         var input = WriteTemp(plaintext);
         var output = System.IO.Path.GetTempFileName();
         try
         {
-            var args = new List<string>();
-            if (armored)
-                args.Add("-a");
-            foreach (var recipient in recipients)
-            {
-                args.Add("-r");
-                args.Add(recipient);
-            }
-            args.Add("-o");
-            args.Add(output);
-            args.Add(input);
-
-            Run(args);
+            Run([.. to, "-o", output, input]);
             return File.ReadAllBytes(output);
         }
         finally
