@@ -616,9 +616,11 @@ make build      # Build
 make test       # Run all tests (interop tests need the tools below)
 make bench      # Run BenchmarkDotNet benchmarks
 make fuzz       # Fuzz the parsers and the plugin protocol for a minute (FUZZ_SECONDS=900 for longer)
+make mutation   # Check that the tests notice changes to the security-critical code (takes hours; F=path for one file)
 ```
 
 [Age.Fuzz/README.md](https://github.com/pscheid92/AgeSharp/blob/main/Age.Fuzz/README.md) says what the fuzzer checks and how to reproduce a finding.
+[docs/MUTATION_TESTING.md](https://github.com/pscheid92/AgeSharp/blob/main/docs/MUTATION_TESTING.md) says what the mutation run covers and how to read its report.
 
 ### Interop tests
 

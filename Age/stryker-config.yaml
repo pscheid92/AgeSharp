@@ -1,0 +1,37 @@
+# Mutation testing of the security-critical code. Run it with `make mutation`; docs/MUTATION_TESTING.md
+# says how to read the result.
+stryker-config:
+  project: Age.csproj
+  test-projects:
+    - ../Age.Tests/Age.Tests.csproj
+    - ../Age.TestKit/Age.TestKit.csproj
+  mutation-level: Complete
+
+  # Milliseconds on top of the time the tests usually take. A test run that takes longer counts as
+  # having caught the change, and a busy machine must not look like that.
+  additional-timeout: 15000
+
+  mutate:
+    # The header: its MAC, and a passphrase as its only recipient
+    - Format/Headers/Header.cs
+    - Identities.cs
+    - Recipients.cs
+    - FileKey.cs
+    # The payload: the order of the chunks, which one is the last, the nonces
+    - Streaming/PayloadKey.cs
+    - Streaming/StreamEncryption.cs
+    - Streaming/DecryptStream.cs
+    - Streaming/DecryptWriterStream.cs
+    - Streaming/PushStream.cs
+    - Streaming/SeekableDecryptStream.cs
+    # The keys: scrypt and the cap on its work, X25519 and its all-zero check, X-Wing
+    - Recipients/Passphrase/Passphrase.cs
+    - Recipients/X25519/*.cs
+    - Recipients/PostQuantum/*.cs
+    - Crypto/CryptoHelper.cs
+    - Crypto/Kem/XWing.cs
+    # The parsers: Bech32, Base64, armor, and SSH keys with their size limits
+    - Crypto/Encodings/Bech32.cs
+    - Crypto/Encodings/Base64Unpadded.cs
+    - Format/Armor/*.cs
+    - Ssh/Keys/SshKeyParser.cs
