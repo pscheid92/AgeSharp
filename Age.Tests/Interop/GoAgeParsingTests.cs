@@ -145,6 +145,8 @@ public class GoAgeParsingTests
         yield return ("ssh-dss key", DsaLine(p, q, 2, 3));
         yield return ("ssh-dss key with a p of 2048 bits", DsaLine((one << 2048) - 1, q, 2, 2));
         yield return ("ssh-dss key with a q of 161 bits", DsaLine(p, q * 2, 2, 2));
+        yield return ("ssh-dss key with a q of -2^159", DsaLine(p, -q, 2, 2));
+        yield return ("ssh-dss key with a q of -2^160", DsaLine(p, -q * 2, 2, 2));
         yield return ("ssh-dss key with a g of 0", DsaLine(p, q, 0, 2));
         yield return ("ssh-dss key with a g of p", DsaLine(p, q, p, 2));
         yield return ("ssh-dss key with a y of 0", DsaLine(p, q, 2, 0));
