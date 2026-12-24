@@ -8,12 +8,12 @@ documents come out. Second, where AgeSharp can check itself, it agrees with itse
 make fuzz                         # every target for 60 s, in parallel
 make fuzz FUZZ_SECONDS=900        # for longer
 dotnet run -c Release --project Age.Fuzz -- run --seconds 300 decrypt plugin   # some targets
-dotnet run -c Release --project Age.Fuzz -- run --seed 1234                     # a run again
+dotnet run -c Release --project Age.Fuzz -- run --seed 1234                     # the same mutations
 ```
 
 It exits 1 when it found anything. It prints each target's input count and its most common
 outcomes, `ok` first, which shows how deep the inputs got. Each run draws a seed for the
-mutations and prints it; `--seed N` repeats a run. Findings are saved to the output
+mutations and prints it; `--seed N` repeats them. Findings are saved to the output
 directory (`--out`, by default a new folder under the system's temp directory), one input per
 kind of finding: `<hash>.bin` is the input, `<hash>.txt` is what happened. To reproduce one:
 
@@ -22,6 +22,15 @@ dotnet run -c Release --project Age.Fuzz -- replay decrypt /path/to/<hash>.bin
 ```
 
 `profile TARGET` times every seed, slowest first, for when a target runs slowly.
+
+## In CI
+
+[`fuzz.yml`](../.github/workflows/fuzz.yml) runs every target on Linux: for 60 seconds on a pull
+request, and for 15 minutes every night on `main` or when started by hand. A finding fails the run,
+and its two files are in the run's `findings` artifact. Reproduce it from the `.bin`, as above. The
+seed in the log is not enough, because some targets start from newly encrypted files each time.
+
+A finding on a pull request may be older than the change, because every run tries other inputs.
 
 ## Targets
 
@@ -40,8 +49,11 @@ dotnet run -c Release --project Age.Fuzz -- replay decrypt /path/to/<hash>.bin
 
 The pipe and the function in `decrypt` take the input in sizes drawn from it, so chunk, line and
 armor boundaries fall in every place. The plugin's recipients and identities talk to the user (a
-message, a confirmation, a value, a secret), so those exchanges are fuzzed too. An input still
-running after ten seconds is a finding (`hang`); its worker then starts again.
+message, a confirmation, a value, a secret), so those exchanges are fuzzed too.
+
+An input still running after ten seconds is a finding (`hang`); its worker then starts again.
+Inputs that may take that long are passed over: an identity file with a scrypt work factor above
+12, and an SSH key that asks for 25 to 2,048 bcrypt rounds.
 
 ## Seeds
 

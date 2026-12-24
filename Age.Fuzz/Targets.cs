@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Text;
 using AgeSharp;
+using Org.BouncyCastle.OpenSsl;
 
 namespace Age.Fuzz;
 
@@ -63,22 +65,59 @@ internal static class Targets
     });
 
     // An SSH private key; one the passphrase opens must open what its recipient wraps.
-    private static string Ssh(byte[] data) => Outcomes.Expect<FormatException>(() =>
+    // Keys that ask for more bcrypt rounds than OpenSSH's default of 24 are passed over: up to
+    // 2,048 are allowed, which takes seconds an input, so they would only be reported as hangs.
+    // Above that AgeSharp has to refuse the key, so those are tried.
+    private static string Ssh(byte[] data)
     {
-        var identity = SshIdentity.Parse(Encoding.UTF8.GetString(data), () => "hunter2".ToCharArray());
+        var key = Encoding.UTF8.GetString(data);
+        if (BcryptRounds(key) is > 24 and <= 2048)
+            return "passed over: more than 24 bcrypt rounds";
+
+        return Outcomes.Expect<FormatException>(() =>
+        {
+            var identity = SshIdentity.Parse(key, () => "hunter2".ToCharArray());
+            try
+            {
+                RoundTrip(identity);
+            }
+            catch (AgeException)
+            {
+                // A wrong passphrase, or a key the passphrase does not open.
+            }
+            finally
+            {
+                ((IDisposable)identity).Dispose();
+            }
+        });
+    }
+
+    // The bcrypt rounds that a protected OpenSSH key asks for, from the bytes AgeSharp reads them
+    // from, or 0 if there are none. What is malformed is for AgeSharp to report.
+    private static uint BcryptRounds(string key)
+    {
         try
         {
-            RoundTrip(identity);
+            ReadOnlySpan<byte> rest = new PemReader(new StringReader(key)).ReadPemObject().Content.AsSpan("openssh-key-v1\0".Length);
+            ReadString(ref rest); // the cipher
+            ReadString(ref rest); // the KDF
+            var options = ReadString(ref rest);
+            ReadString(ref options); // the salt
+            return BinaryPrimitives.ReadUInt32BigEndian(options);
         }
-        catch (AgeException)
+        catch (Exception)
         {
-            // A wrong passphrase, or a key the passphrase does not open.
+            return 0;
         }
-        finally
+
+        static ReadOnlySpan<byte> ReadString(ref ReadOnlySpan<byte> rest)
         {
-            ((IDisposable)identity).Dispose();
+            var length = checked((int)BinaryPrimitives.ReadUInt32BigEndian(rest));
+            var value = rest.Slice(4, length);
+            rest = rest[(4 + length)..];
+            return value;
         }
-    });
+    }
 
     // An SSH public key blob, as ssh-ed25519 and as ssh-rsa; one that parses must wrap.
     private static string SshPublic(byte[] data)
