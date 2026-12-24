@@ -35,10 +35,9 @@ public sealed class SshRsaIdentity : IIdentityWithRecipient, IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            // Cached: BouncyCastle validates the modulus as it builds the key, some 20 ms, and a
-            // file that matches no identity derives every recipient to name them. No lock — the
-            // derivation is deterministic, so racing threads compute the same value.
-            return _recipient ??= new(new RsaKeyParameters(false, _privateKey.Modulus, _privateKey.PublicExponent), _sshWireBytes);
+            // Cached, as the ML-KEM identity's is. No lock — the derivation is deterministic, so
+            // racing threads compute the same value.
+            return _recipient ??= new(SshKeyParser.PublicKeyOf(_privateKey), _sshWireBytes);
         }
     }
 

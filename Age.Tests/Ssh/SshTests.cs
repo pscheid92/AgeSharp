@@ -209,9 +209,7 @@ public class SshKeyParserTests
         Assert.IsType<RsaPrivateCrtKeyParameters>(privKey);
     }
 
-    // Deriving it validates the modulus (BouncyCastle's RsaKeyParameters), some 20 ms, and a
-    // decrypt that matches nothing derives every identity's recipient to name it: so it is
-    // derived once, as the ML-KEM identity's is.
+    // As the ML-KEM identity does.
     [Fact]
     public void RsaIdentity_DerivesItsRecipientOnce()
     {

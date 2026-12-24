@@ -9,6 +9,7 @@ using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Utilities;
 using Org.BouncyCastle.Math;
 using Org.BouncyCastle.OpenSsl;
+using Org.BouncyCastle.Utilities;
 
 namespace AgeSharp.Ssh.Keys;
 
@@ -390,13 +391,16 @@ internal static class SshKeyParser
         }
     }
 
-    // An RSA key that Sound has checked, so that it is checked once: building a BouncyCastle
-    // RSA key validates the modulus each time, which costs seconds for a large one.
+    // The key type and public key of an RSA key that Sound has checked.
     private static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) DescribeRsa(RsaPrivateCrtKeyParameters sound)
     {
-        var publicKey = FromBouncyCastle(() => new RsaKeyParameters(false, sound.Modulus, sound.PublicExponent), "invalid ssh-rsa private key");
+        var publicKey = PublicKeyOf(sound);
         return ("ssh-rsa", FromBouncyCastle(() => OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), "invalid SSH private key"), sound);
     }
+
+    /// <summary>The public key of an RSA private key.</summary>
+    public static RsaKeyParameters PublicKeyOf(RsaPrivateCrtKeyParameters privateKey) =>
+        FromBouncyCastle(() => new RsaKeyParameters(false, privateKey.Modulus, privateKey.PublicExponent), "invalid ssh-rsa private key");
 
     /// <summary>
     /// The same RSA key once its numbers are known to belong together, with the CRT values
@@ -577,11 +581,17 @@ internal static class SshKeyParser
     /// decoder hit — argument, range, state, arithmetic and I/O exceptions among them — and
     /// none of those may escape a parser documented to throw FormatException.
     /// </summary>
+    /// <remarks>
+    /// BouncyCastle tests an RSA modulus for being prime whenever it builds a key, which takes ten
+    /// seconds at 16384 bits. go-age has no such test, and AgeSharp needs none: the modulus of a
+    /// private key must be p·q, and a public key with a prime one harms only its owner. So the
+    /// test is switched off while <paramref name="parse"/> runs, on this thread alone.
+    /// </remarks>
     private static T FromBouncyCastle<T>(Func<T> parse, string what)
     {
         try
         {
-            return parse();
+            return Properties.WithThreadProperty(Properties.RsaMaxMRTests, "0", parse);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException
                                        or IndexOutOfRangeException or InvalidCastException

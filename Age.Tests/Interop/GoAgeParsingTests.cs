@@ -108,6 +108,7 @@ public class GoAgeParsingTests
         yield return ("broken ssh-ed25519 key with an age-plugin comment", "ssh-ed25519 AAAAbroken me@age-plugin-host");
         yield return ("unmatched quote in options", $"command=\"x {keys["ssh-ed25519-public"]}");
         yield return ("private key after a public key line", $"{keys["ssh-ed25519-public"]}\n{keys["ssh-ed25519-private"]}");
+        yield return ("ssh-rsa key with a prime modulus", RsaLine(65537, SshKeys.Prime2048.ToByteArray()));
 
         // Keys that are refused, alone and before a good key: whether the refusal ends the
         // search or the next line is read is go-age's to say.
