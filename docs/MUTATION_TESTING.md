@@ -150,11 +150,10 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *secret*: `ZeroMemory(candidate);` removed
 - *done already*: `return;` removed
 
-**`Recipients/X25519/X25519Identity.cs`** (9)
+**`Recipients/X25519/X25519Identity.cs`** (8)
 
 - *race*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed
 - *slower*: `Interlocked.CompareExchange(ref _publicKey, key, null) ?? key` → `key`
-- *secret*: `ZeroMemory(data);` removed
 - *secret*: `ZeroMemory(rawCopy);` removed
 - *secret*: `ZeroMemory(candidate);` removed
 - *secret*: `wrapKey is not null` → `wrapKey is null`
@@ -167,9 +166,8 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *secret*: `ZeroMemory(wrapKey);` removed
 - *secret*: `ZeroMemory(sharedSecret);` removed
 
-**`Recipients/PostQuantum/MlKem768X25519Identity.cs`** (5)
+**`Recipients/PostQuantum/MlKem768X25519Identity.cs`** (4)
 
-- *secret*: `ZeroMemory(data);` removed
 - *secret*: `ZeroMemory(seedCopy);` removed
 - *secret*: `ZeroMemory(candidate);` removed
 - *secret*: `ZeroMemory(sharedSecret);` removed
@@ -195,16 +193,16 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *secret*: `ZeroMemory(ssM);` removed (twice)
 - *secret*: `ZeroMemory(ssX);` removed (twice)
 
-**`Crypto/Encodings/Bech32.cs`** (19)
+**`Crypto/Encodings/Bech32.cs`** (20)
 
 - *never negative*: `chk >> 25` → `chk >>> 25`
 - *bech32*: `for (var i = 0; i < 5; i++)` → `for (var i = 0; i <= 5; i++)`
 - *never negative*: `b >> i` → `b >>> i`
 - *never negative*: `hrp[i] >> 5` → `hrp[i] >>> 5`
 - *never negative*: `polymod >> (5 * (5 - i))` → `polymod >>> (5 * (5 - i))`
+- *secret*: `ZeroMemory(data5);` removed (twice)
+- *secret*: `Array.Clear(result);` removed
 - *bech32*: `Charset.IndexOf` → `Charset.LastIndexOf`
-- *secret*: `ZeroMemory(data5);` removed
-- *secret*: `ZeroMemory(data5NoCheck);` removed
 - *buffer size*: `pad ? …` → `true ? …`
 - *buffer size*: `(totalBits + toBits - 1) / toBits` → `(totalBits + toBits - 1) * toBits`
 - *buffer size*: `totalBits + toBits - 1` → `totalBits + toBits + 1`
@@ -217,7 +215,7 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *buffer size*: `written == result.Length ? …` → `false ? …`
 - *buffer size*: `written == result.Length ? …` → `true ? …`
 
-**`Crypto/Encodings/Base64Unpadded.cs`** (15)
+**`Crypto/Encodings/Base64Unpadded.cs`** (16)
 
 - *cannot happen*: `"base64 encode failed"` → `""` (twice)
 - *cannot happen*: `written > 0` → `written >= 0`
@@ -231,6 +229,7 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *buffer size*: `(decoded.Length + 2) / 3` → `(decoded.Length + 2) * 3`
 - *cannot happen*: `throw new FormatException("canonicality check failed");` removed
 - *cannot happen*: `"canonicality check failed"` → `""`
+- *secret*: `reencoded.Clear();` removed
 
 **`Format/Armor/ArmorStream.cs`** (2)
 

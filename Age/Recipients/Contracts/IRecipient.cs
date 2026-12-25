@@ -5,6 +5,11 @@ namespace AgeSharp;
 /// later unwrap. Implement this to add a custom recipient type; the stanzas produced here become
 /// part of the age header's recipient list.
 /// </summary>
+/// <remarks>
+/// A recipient that delegates to another one, to log its use, say, must pass on the other's
+/// labels, so it implements <see cref="IRecipientWithLabels"/> too. With this interface alone they
+/// are lost without an error, and a post-quantum recipient could share a file with a classical one.
+/// </remarks>
 public interface IRecipient
 {
     /// <summary>Wraps the file key. Called once per encryption.</summary>

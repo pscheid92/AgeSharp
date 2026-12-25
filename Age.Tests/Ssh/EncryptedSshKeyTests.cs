@@ -133,6 +133,46 @@ public class EncryptedSshKeyTests
         Assert.Equal(expected, Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(stanzas, new byte[FileKey.Size])).Message);
     }
 
+    // The first stanza that opens decides, as for the plain key and in go-age: what follows is not
+    // looked at.
+    [Theory]
+    [InlineData("ed25519_aes256ctr", "ed25519_plain", "ssh-ed25519", "not-base64!")]
+    [InlineData("rsa_aes256ctr", "rsa_plain", "ssh-rsa", "unexpected")]
+    public void AMalformedStanzaAfterItsOwn_IsNotLookedAt(string protectedKey, string plainKey, string type, string badArgument)
+    {
+        var expected = "0123456789abcdef"u8.ToArray();
+        using var identity = EncryptedSshIdentity.Parse(Key(protectedKey), () => Passphrase.ToCharArray());
+        using var plain = SshIdentity.Parse(Key(plainKey));
+        Stanza[] stanzas = [identity.Recipient.WrapSingle(expected), new Stanza(type, ["AAAAAA", badArgument], new byte[32])];
+
+        // The protected key is locked at first, then unlocked.
+        Assert.All(new IIdentity[] { plain, identity, identity }, key =>
+        {
+            var fileKey = new byte[FileKey.Size];
+            Assert.True(key.TryUnwrap(stanzas, fileKey));
+            Assert.Equal(expected, fileKey);
+        });
+    }
+
+    // While it is locked, only the tag tells whose a stanza is, so a file without one for this key is
+    // someone else's, whatever else is wrong with it. Unlocked, it is as strict as the plain key.
+    // go-age has the same two answers.
+    [Theory]
+    [InlineData("ed25519_aes256ctr", "ssh-ed25519", "not-base64!")]
+    [InlineData("rsa_aes256ctr", "ssh-rsa", "unexpected")]
+    public void OnlyAMalformedStanzaForAnotherKey_IsNoMatchWhileLocked_AndMalformedOnceUnlocked(string protectedKey, string type, string badArgument)
+    {
+        var asked = 0;
+        using var identity = EncryptedSshIdentity.Parse(Key(protectedKey), () => { asked++; return Passphrase.ToCharArray(); });
+        Stanza[] malformed = [new Stanza(type, ["AAAAAA", badArgument], new byte[32])];
+
+        Assert.False(identity.TryUnwrap(malformed, new byte[FileKey.Size]));
+        Assert.Equal(0, asked);
+
+        Assert.True(identity.TryUnwrap([identity.Recipient.WrapSingle(new byte[FileKey.Size])], new byte[FileKey.Size]));
+        Assert.Throws<AgeFormatException>(() => identity.TryUnwrap(malformed, new byte[FileKey.Size]));
+    }
+
     [Theory]
     [InlineData("ed25519_aes256ctr")]
     [InlineData("ed25519_aes256cbc")]

@@ -15,10 +15,10 @@ internal static class Bech32
 
     // BIP-173: "The values [...] are fed into a feedback mechanism [...] xored into a checksum."
     // Computes the BCH checksum over the expanded HRP + data. Valid data produces polymod == 1.
-    private static int Polymod(ReadOnlySpan<byte> values)
+    // The parts go in one after another, each from the result of the one before: joined into one
+    // array, they would be one more copy of a secret key.
+    private static int Polymod(ReadOnlySpan<byte> values, int chk = 1)
     {
-        var chk = 1;
-
         foreach (var v in values)
         {
             var b = chk >> 25;
@@ -50,28 +50,15 @@ internal static class Bech32
     }
 
     // BIP-173: "A valid Bech32 string [...] MUST pass this check: polymod(hrpExpand(hrp) || data) == 1"
-    private static bool VerifyChecksum(string hrp, ReadOnlySpan<byte> data)
-    {
-        var hrpExp = HrpExpand(hrp);
-        var combined = new byte[hrpExp.Length + data.Length];
+    private static bool VerifyChecksum(string hrp, ReadOnlySpan<byte> data) =>
+        Polymod(data, Polymod(HrpExpand(hrp))) == 1;
 
-        hrpExp.CopyTo(combined, 0);
-        data.CopyTo(combined.AsSpan(hrpExp.Length));
-
-        return Polymod(combined) == 1;
-    }
-
-    // BIP-173: Compute 6-byte checksum such that polymod(hrpExpand(hrp) || data || checksum) == 1.
-    // The XOR with 1 ensures the all-zero checksum is not valid.
+    // BIP-173: Compute 6-byte checksum such that polymod(hrpExpand(hrp) || data || checksum) == 1,
+    // from the polymod with six zeros in its place. The XOR with 1 ensures the all-zero checksum is
+    // not valid.
     private static byte[] CreateChecksum(string hrp, ReadOnlySpan<byte> data)
     {
-        var hrpExp = HrpExpand(hrp);
-        var values = new byte[hrpExp.Length + data.Length + 6];
-
-        hrpExp.CopyTo(values, 0);
-        data.CopyTo(values.AsSpan(hrpExp.Length));
-
-        var polymod = Polymod(values) ^ 1;
+        var polymod = Polymod([0, 0, 0, 0, 0, 0], Polymod(data, Polymod(HrpExpand(hrp)))) ^ 1;
 
         var ret = new byte[6];
         for (var i = 0; i < 6; i++)
@@ -99,7 +86,12 @@ internal static class Bech32
         for (var i = 0; i < 6; i++)
             result[hrp.Length + 1 + data5.Length + i] = Charset[checksum[i]];
 
-        return new string(result);
+        var encoded = new string(result);
+
+        // What was encoded may be a secret key. (The string cannot be cleared.)
+        CryptographicOperations.ZeroMemory(data5);
+        Array.Clear(result);
+        return encoded;
     }
 
     // BIP-173: Decode by finding the last "1" separator, validating the checksum,
@@ -140,30 +132,47 @@ internal static class Bech32
         var dataStr = lower[(sepPos + 1)..];
 
         var data5 = new byte[dataStr.Length];
-        for (var i = 0; i < dataStr.Length; i++)
-        {
-            var idx = Charset.IndexOf(dataStr[i]);
-            if (idx < 0)
-                throw new FormatException($"invalid bech32 character: {dataStr[i]}");
-
-            data5[i] = (byte)idx;
-        }
-
-        if (!VerifyChecksum(hrp, data5))
-            throw new FormatException("invalid bech32 checksum");
-
-        var data5NoCheck = data5[..^6];
 
         try
         {
-            return (hrp, ConvertBits(data5NoCheck, 5, 8, false));
+            for (var i = 0; i < dataStr.Length; i++)
+            {
+                var idx = Charset.IndexOf(dataStr[i]);
+                if (idx < 0)
+                    throw new FormatException($"invalid bech32 character: {dataStr[i]}");
+
+                data5[i] = (byte)idx;
+            }
+
+            if (!VerifyChecksum(hrp, data5))
+                throw new FormatException("invalid bech32 checksum");
+
+            return (hrp, ConvertBits(data5.AsSpan()[..^6], 5, 8, false));
         }
         finally
         {
-            // A trivially invertible 5-bit image of the same secret key. (The lowercased string
-            // cannot be cleared.)
+            // A trivially invertible 5-bit image of the same secret key, or of a mistyped one.
+            // (The lowercased string cannot be cleared.)
             CryptographicOperations.ZeroMemory(data5);
-            CryptographicOperations.ZeroMemory(data5NoCheck);
+        }
+    }
+
+    /// <summary>
+    /// Decodes a key, and hands its data over to <paramref name="read"/>. What that refuses, by
+    /// throwing, is cleared: it may be a secret key, of another type or in the wrong place.
+    /// </summary>
+    public static T Decode<T>(string bech, Func<string, byte[], T> read)
+    {
+        var (hrp, data) = Decode(bech);
+
+        try
+        {
+            return read(hrp, data);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(data);
+            throw;
         }
     }
 

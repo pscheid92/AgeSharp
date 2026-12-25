@@ -27,7 +27,7 @@ internal sealed class BouncyCastleAeadCipher : IAeadCipher
     private readonly BcChaCha20Poly1305 _cipher = new();
     private readonly KeyParameter _key;
 
-    public BouncyCastleAeadCipher(ReadOnlySpan<byte> key) => _key = new KeyParameter(key.ToArray());
+    public BouncyCastleAeadCipher(ReadOnlySpan<byte> key) => _key = new KeyParameter(key);
 
     public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext, Span<byte> tag)
     {

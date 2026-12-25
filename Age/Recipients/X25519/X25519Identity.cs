@@ -81,18 +81,16 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
         if (s != s.ToUpperInvariant())
             throw new FormatException("age secret key must be uppercase");
 
-        var (hrp, data) = Bech32.Decode(s);
+        return Bech32.Decode(s, (hrp, data) =>
+        {
+            if (!string.Equals(hrp, Hrp, StringComparison.OrdinalIgnoreCase))
+                throw KeyText.OfAnotherType(Hrp, hrp);
 
-        if (!string.Equals(hrp, Hrp, StringComparison.OrdinalIgnoreCase))
-            throw KeyText.OfAnotherType(Hrp, hrp);
+            if (data.Length != KeySize)
+                throw new FormatException($"X25519 secret key must be {KeySize} bytes, got {data.Length}");
 
-        if (data.Length != KeySize)
-            throw new FormatException($"X25519 secret key must be {KeySize} bytes, got {data.Length}");
-
-        var raw = new byte[KeySize];
-        Array.Copy(data, raw, KeySize);
-        CryptographicOperations.ZeroMemory(data);
-        return new X25519Identity(raw);
+            return new X25519Identity(data);
+        });
     }
 
     /// <summary>

@@ -94,8 +94,10 @@ internal static class Base64Unpadded
         if (!Convert.TryToBase64Chars(decoded, reencoded, out var written))
             throw new FormatException("canonicality check failed");
 
-        var trimmed = reencoded[..written].TrimEnd('=');
-        if (!trimmed.SequenceEqual(originalChars))
+        var isCanonical = reencoded[..written].TrimEnd('=').SequenceEqual(originalChars);
+        reencoded.Clear();
+
+        if (!isCanonical)
             throw new FormatException("non-canonical base64 encoding");
     }
 }

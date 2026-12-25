@@ -3,8 +3,6 @@ using System.Text;
 using AgeSharp.Format.Headers;
 using Org.BouncyCastle.Crypto;
 using Renci.SshNet;
-using Renci.SshNet.Security;
-using BcBigInteger = Org.BouncyCastle.Math.BigInteger;
 
 namespace AgeSharp.Ssh.Keys;
 
@@ -153,17 +151,8 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
         }
 
         using (file)
-        {
-            return file.Key is RsaKey rsa
-                ? SshKeyParser.FromRsaNumbers(Bc(rsa.Modulus), Bc(rsa.Exponent), Bc(rsa.D), Bc(rsa.P), Bc(rsa.Q), openSshFormat: false,
-                    crt: (Bc(rsa.DP), Bc(rsa.DQ), Bc(rsa.InverseQ)))
-                : throw new CryptographicException("incorrect passphrase");
-        }
+            return SshNetKeys.From(file.Key, openSshFormat: false);
     }
-
-    // Two's complement both ways, so a negative number in the file stays negative and is refused.
-    private static BcBigInteger Bc(System.Numerics.BigInteger value) =>
-        new(value.ToByteArray(isUnsigned: false, isBigEndian: true));
 
     // Rebuilt from what was checked, rather than handing SSH.NET the caller's text.
     private string Pem() =>
