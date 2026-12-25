@@ -55,6 +55,39 @@ An input still running after ten seconds is a finding (`hang`); its worker then 
 Inputs that may take that long are passed over: an identity file with a scrypt work factor above
 12, and an SSH key that asks for 25 to 2,048 bcrypt rounds.
 
+## Comparing with go-age
+
+The targets above check AgeSharp against itself. `make compare` checks it against go-age: it asks
+both about the same generated files, and reports where they answer differently. A small Go program,
+`tools/go-age-oracle`, answers for go-age's library. `make compare` builds it; for the other commands
+it must be on `PATH` (`go install -C tools/go-age-oracle .`).
+
+```sh
+make compare                                                                  # 20,000 inputs for each of the three
+make compare COMPARE_CASES=200000                                             # more
+dotnet run -c Release --project Age.Fuzz -- compare --cases 50000 --seed 7 ssh   # one of them
+dotnet run -c Release --project Age.Fuzz -- replay compare /path/to/ssh-1.json   # a saved difference
+```
+
+| Comparison | Inputs | Both must agree on |
+|---|---|---|
+| `read` | Age files with nothing wrong, or with one part wrong: a stanza, the header's text, the payload or the armor. A wrong header has the right MAC, and wrong chunks are sealed with the right key, so nothing else gives a reason to refuse them | Whether the file opens, and its plaintext |
+| `written` | Files that AgeSharp writes, in each of its seven ways, to every kind of recipient that go-age has a key for | The plaintext, which must be the one encrypted |
+| `ssh` | SSH private key files, with small changes to the text around the key or to the DER inside it | Whether it is a key, protected or not, and its public key |
+
+It prints how often both read a kind of input and how often both refuse it. If they never both
+read one, that counts as a problem: such inputs test nothing.
+
+The differences that are known, with their reasons, are in `Compare/AgeFiles.cs` and
+`Compare/SshKeyFiles.cs`. The comparison counts them, and also reports one that does not come up
+any more. Those it calls UNDECIDED were found by it, and nobody has said yet which side is right.
+It exits 1 for any other difference, and saves an example of each kind as a `.json`, which `replay`
+takes, and a `.txt` with both answers.
+
+Before this was checked in, 14 bugs were planted in the library one at a time, such as a header MAC
+that is not checked, or a full last chunk that is not marked as the last. Runs of the default size
+reported all 14.
+
 ## Seeds
 
 Most seeds come from the repository's own test data, read where it lies:
@@ -85,7 +118,7 @@ Both reach past the encoding to the parser behind it.
 ## What it is not
 
 - **Not coverage-guided.** An input joins the pool (up to 20,000) when it ends in an outcome not seen before. An outcome is success, or an exception's type and where it was thrown: the method and IL offset, and the same for an exception it wraps. It is never the message, because messages repeat the input. This stands in for coverage, but nothing steers it toward code it has not reached. One mutant in four starts from an original seed, so a growing pool cannot crowd them out.
-- **Not exhaustive.** The encrypt side is not fuzzed, and neither are inputs that only a matching key opens past the header MAC, beyond the generated seeds.
+- **Not exhaustive.** The targets do not fuzz the encrypt side, nor inputs that only a matching key opens past the header MAC, beyond the generated seeds. The comparison with go-age has both, but it does not run in CI.
 
 Before this was checked in, five bugs were planted in the library and all five were found within a minute:
 - a wrong exception type in the Bech32 decoder;

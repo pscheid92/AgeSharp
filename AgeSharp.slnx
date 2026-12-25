@@ -5,4 +5,5 @@
   <Project Path="Age.Benchmarks/Age.Benchmarks.csproj" />
   <Project Path="Age.TestPlugin/Age.TestPlugin.csproj" />
   <Project Path="Age.Fuzz/Age.Fuzz.csproj" />
+  <Project Path="Age.MemoryCheck/Age.MemoryCheck.csproj" />
 </Solution>

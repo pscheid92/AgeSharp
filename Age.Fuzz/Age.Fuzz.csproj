@@ -16,4 +16,10 @@
     <ProjectReference Include="..\Age\Age.csproj" />
   </ItemGroup>
 
+  <!-- How the tests ask go-age. -->
+  <ItemGroup>
+    <Compile Include="..\Age.Tests\TestSupport\GoAgeOracle.cs" Link="Compare\GoAgeOracle.cs" />
+    <Compile Include="..\Age.Tests\TestSupport\Programs.cs" Link="Compare\Programs.cs" />
+  </ItemGroup>
+
 </Project>

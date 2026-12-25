@@ -13,7 +13,7 @@ namespace Age.Tests;
 internal sealed class ReferenceCli(string name, IReadOnlyDictionary<string, string>? environment = null)
 {
     public string Name { get; } = name;
-    public string? Path { get; } = Find(name);
+    public string? Path { get; } = Programs.Find(name);
     public bool Available => Path is not null;
 
     /// <summary>Encrypts <paramref name="plaintext"/> to one or more recipients.</summary>
@@ -130,20 +130,5 @@ internal sealed class ReferenceCli(string name, IReadOnlyDictionary<string, stri
         {
             // Best-effort cleanup of a scratch file; a leaked temp file must not fail a test.
         }
-    }
-
-    internal static string? Find(string name)
-    {
-        var fileName = OperatingSystem.IsWindows() ? name + ".exe" : name;
-
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "")
-                     .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var candidate = System.IO.Path.Combine(dir, fileName);
-            if (File.Exists(candidate))
-                return candidate;
-        }
-
-        return null;
     }
 }
