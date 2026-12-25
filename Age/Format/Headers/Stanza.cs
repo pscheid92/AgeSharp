@@ -184,9 +184,23 @@ public sealed class Stanza
         }
         finally
         {
-            foreach (var chunk in chunks)
-                CryptographicOperations.ZeroMemory(chunk);
+            Clear(chunks);
         }
+    }
+
+    /// <summary>
+    /// Clears the decoded lines.
+    /// </summary>
+    /// <remarks>
+    /// Not a loop in the <c>finally</c> of <see cref="ReadBody"/>, because of a bug in the interpreter
+    /// that .NET runs on in the browser: when it optimized a method in the middle of such a loop, the
+    /// method returned garbage. One file with a long stanza, or many with short ones, crashed the page.
+    /// Fixed in .NET 10.0.16 and 11.0.1 (https://github.com/dotnet/runtime/pull/135625).
+    /// </remarks>
+    private static void Clear(List<byte[]> chunks)
+    {
+        foreach (var chunk in chunks)
+            CryptographicOperations.ZeroMemory(chunk);
     }
 
     /// <summary>

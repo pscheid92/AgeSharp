@@ -1,11 +1,12 @@
 BENCH_PROJ = Age.Benchmarks/Age.Benchmarks.csproj
 FUZZ_PROJ = Age.Fuzz/Age.Fuzz.csproj
 FUZZ_SECONDS ?= 60
+WASM_PROJ = Age.WasmCheck/Age.WasmCheck.csproj
 
 # What the interop tests run. Without one of these its tests are skipped, and a skipped test catches nothing.
 INTEROP_TOOLS = age age-keygen age-plugin-batchpass age-plugin-tagtest rage go-age-oracle
 
-.PHONY: all build test bench bench-filter bench-list fuzz mutation clean
+.PHONY: all build test wasm bench bench-filter bench-list fuzz mutation clean
 
 all: build
 
@@ -15,6 +16,11 @@ build:
 # Unit, interop (against the age and rage binaries, when on PATH) and conformance tests
 test:
 	dotnet test
+
+# Check AgeSharp on .NET's browser runtime, in Node. The first time, NuGet downloads that runtime (about 30 MB)
+wasm:
+	dotnet publish -c Release $(WASM_PROJ)
+	node Age.WasmCheck/bin/Release/net10.0/publish/wwwroot/main.mjs
 
 # Run all benchmarks
 bench:
@@ -40,5 +46,5 @@ mutation:
 	cd Age && DOTNET_GCHeapHardLimit=0xC0000000 dotnet stryker --break-on-initial-test-failure $(if $(F),--mutate '$(F)')
 
 clean:
-	rm -rf Age/bin Age.Tests/bin Age.TestKit/bin Age.Benchmarks/bin Age.Fuzz/bin \
-	       Age/obj Age.Tests/obj Age.TestKit/obj Age.Benchmarks/obj Age.Fuzz/obj
+	rm -rf Age/bin Age.Tests/bin Age.TestKit/bin Age.Benchmarks/bin Age.Fuzz/bin Age.WasmCheck/bin \
+	       Age/obj Age.Tests/obj Age.TestKit/obj Age.Benchmarks/obj Age.Fuzz/obj Age.WasmCheck/obj

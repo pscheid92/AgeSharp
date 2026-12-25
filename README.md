@@ -614,6 +614,7 @@ AgeSharp reads and writes the same files.
 ```sh
 make build      # Build
 make test       # Run all tests (interop tests need the tools below)
+make wasm       # Check AgeSharp on .NET's browser runtime (needs Node)
 make bench      # Run BenchmarkDotNet benchmarks
 make fuzz       # Fuzz the parsers and the plugin protocol for a minute (FUZZ_SECONDS=900 for longer)
 make mutation   # Check that the tests notice changes to the security-critical code (takes hours; F=path for one file)
@@ -645,6 +646,7 @@ On macOS or Linux, a full run skips only the three Windows-only tests.
 | `Age.Tests` | Unit, interop and error tests |
 | `Age.TestKit` | The C2SP conformance vectors, each read every way AgeSharp reads a file |
 | `Age.TestPlugin` | A plugin built on `AgePlugin`, which the plugin tests run as a process |
+| `Age.WasmCheck` | Checks AgeSharp on the .NET runtime that Blazor WebAssembly apps use; not in the solution |
 | `Age.Fuzz` | A mutation fuzzer over the parsers and the plugin protocol |
 | `Age.Benchmarks` | BenchmarkDotNet benchmarks |
 | `tools/go-age-oracle` | A small Go program that asks go-age's library what it accepts, for `GoAgeParsingTests` |

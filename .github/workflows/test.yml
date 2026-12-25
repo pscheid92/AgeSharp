@@ -219,6 +219,26 @@ jobs:
       - name: Test (portable / BouncyCastle backend)
         run: dotnet test -c Release -p:ForcePortableAead=true -p:TreatWarningsAsErrors=true
 
+  # Runs AgeSharp on the runtime of a Blazor WebAssembly app. test-portable runs the browser's cipher, but on
+  # an ordinary runtime, and so shows neither what a browser refuses nor what its runtime does differently.
+  test-wasm:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet publish -c Release Age.WasmCheck -p:TreatWarningsAsErrors=true
+
+      # In the Node.js that the runner comes with.
+      - name: Check
+        run: node Age.WasmCheck/bin/Release/net10.0/publish/wwwroot/main.mjs
+
   # Packs as publish.yml does, so that a packaging mistake fails the pull request, not the release.
   # Both packages have to come out, because the release attaches both.
   pack:
