@@ -3,7 +3,6 @@ using System.Text;
 using AgeSharp.Format.Headers;
 using Org.BouncyCastle.Crypto;
 using Renci.SshNet;
-using Renci.SshNet.Security;
 
 namespace AgeSharp.Ssh.Keys;
 
@@ -152,11 +151,7 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
         }
 
         using (file)
-        {
-            return file.Key is RsaKey
-                ? SshNetKeys.From(file.Key, openSshFormat: false)
-                : throw new CryptographicException("incorrect passphrase");
-        }
+            return SshNetKeys.From(file.Key, openSshFormat: false);
     }
 
     // Rebuilt from what was checked, rather than handing SSH.NET the caller's text.
