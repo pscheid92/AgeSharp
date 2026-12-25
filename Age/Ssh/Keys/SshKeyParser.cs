@@ -4,7 +4,10 @@ using System.Security.Cryptography;
 using AgeSharp.Crypto.Encodings;
 using AgeSharp.Internal;
 using Org.BouncyCastle.Asn1;
+using Org.BouncyCastle.Asn1.EdEC;
+using Org.BouncyCastle.Asn1.Gnu;
 using Org.BouncyCastle.Asn1.Pkcs;
+using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Utilities;
@@ -230,13 +233,7 @@ internal static class SshKeyParser
 
         try
         {
-            obj = FromBouncyCastle(() => new PemReader(new StringReader(pemText)).ReadObject(), "invalid PEM private key");
-        }
-        catch (FormatException) when (pemText.Contains("BEGIN ENCRYPTED PRIVATE KEY"))
-        {
-            // Encrypted PKCS#8 fails inside BouncyCastle's decoder with a message that never
-            // says why.
-            throw EncryptedPkcs8();
+            obj = FromBouncyCastle(() => ReadPemKey(pemText), "invalid PEM private key");
         }
         catch (FormatException ex) when (ex.InnerException is Org.BouncyCastle.OpenSsl.PasswordException)
         {
@@ -253,10 +250,45 @@ internal static class SshKeyParser
         return Describe(openSshFormat: false, privateKey: obj switch
         {
             AsymmetricCipherKeyPair kp => kp.Private,
-            AsymmetricKeyParameter { IsPrivate: true } akp => akp,
+            AsymmetricKeyParameter akp => akp,
             _ => throw new FormatException("PEM does not contain a private key")
         });
     }
+
+    // What BouncyCastle reads from the PEM block that RequirePemBlock found, or null when that is no
+    // private key. BouncyCastle also reads types that age does not, and checks their numbers as it does:
+    // ten seconds for a DSA key of 8 kB, public or private, and more for a larger one. An EC key with a
+    // curve of its own takes long too. So the type comes first, from the label and in PKCS#8 from the
+    // algorithm, as in go-age.
+    private static object? ReadPemKey(string pemText)
+    {
+        var pem = new PemReader(new StringReader(pemText)).ReadPemObject();
+
+        return pem.Type switch
+        {
+            "ENCRYPTED PRIVATE KEY" => throw EncryptedPkcs8(),
+            "PRIVATE KEY" when NamesAnotherAlgorithm(pem.Content) => throw UnsupportedKeyType(),
+            "PRIVATE KEY" or "RSA PRIVATE KEY" => new PemReader(new StringReader(pemText)).ReadObject(),
+            { } label when label.EndsWith("PRIVATE KEY", StringComparison.Ordinal) => throw UnsupportedKeyType(),
+            _ => null,
+        };
+    }
+
+    // The algorithms in PKCS#8 that BouncyCastle reads an RSA or an Ed25519 key for. go-age reads only
+    // the first of each.
+    private static readonly HashSet<DerObjectIdentifier> Pkcs8Algorithms =
+    [
+        PkcsObjectIdentifiers.RsaEncryption, PkcsObjectIdentifiers.IdRsassaPss, PkcsObjectIdentifiers.IdRsaesOaep, X509ObjectIdentifiers.IdEARsa,
+        EdECObjectIdentifiers.id_Ed25519, GnuObjectIdentifiers.Ed25519,
+    ];
+
+    // PKCS#8: a version, the algorithm with its parameters, the key. What names no algorithm is
+    // BouncyCastle's to refuse.
+    private static bool NamesAnotherAlgorithm(byte[] pkcs8) =>
+        Asn1Object.FromByteArray(pkcs8) is Asn1Sequence key
+        && key.ElementAtOrDefault(1) is Asn1Sequence algorithm
+        && algorithm.FirstOrDefault() is DerObjectIdentifier name
+        && !Pkcs8Algorithms.Contains(name);
 
     /// <summary>
     /// The passphrase-protected OpenSSH key in <paramref name="pemText"/>, or null when the text
@@ -281,12 +313,13 @@ internal static class SshKeyParser
     /// <remarks>
     /// BouncyCastle reads it, or else SSH.NET, which also reads what OpenSSH and go-age accept
     /// but BouncyCastle refuses: padding longer than a block, a comment ending in a byte that
-    /// looks like padding, numbers with a redundant leading zero. When SSH.NET cannot read the
-    /// blob either, BouncyCastle's error is the one reported.
+    /// looks like padding, numbers with a redundant leading zero, a DSA public key next to the
+    /// private one (see <see cref="FromBouncyCastle{T}"/>). When SSH.NET cannot read the blob
+    /// either, BouncyCastle's error is the one reported.
     /// <para>
-    /// Both read some blobs that OpenSSH and go-age refuse, so those are refused here first: a
-    /// blob that is not <c>openssh-key-v1</c> at all (BouncyCastle reads PKCS#1 DER under this
-    /// label), and an Ed25519 private key field of other than 64 bytes. The check values, the
+    /// Both read some blobs that go-age refuses, so those are refused here first: a blob that is
+    /// not <c>openssh-key-v1</c> at all (BouncyCastle reads PKCS#1 DER under this label), a key of
+    /// another type, and an Ed25519 private key field of other than 64 bytes. The check values, the
     /// padding bytes and the key count are left to the two readers, which check them as OpenSSH
     /// does; what either reads gets the same checks after, whose failure is reported as such.
     /// </para>
@@ -330,7 +363,7 @@ internal static class SshKeyParser
         var name = wireBytes.Slice(4, (int)BinaryPrimitives.ReadUInt32BigEndian(wireBytes));
         return name.SequenceEqual("ssh-ed25519"u8) ? "ssh-ed25519"
             : name.SequenceEqual("ssh-rsa"u8) ? "ssh-rsa"
-            : throw new FormatException("unsupported SSH key type: only ssh-ed25519 and ssh-rsa keys work with age");
+            : throw UnsupportedKeyType();
     }
 
     private static byte[] ReadOpenSshBlob(string pemText)
@@ -402,7 +435,7 @@ internal static class SshKeyParser
                 (BigInteger, BigInteger, BigInteger)? crt = openSshFormat ? null : (rsaPrivate.DP, rsaPrivate.DQ, rsaPrivate.QInv);
                 return DescribeRsa(FromBouncyCastle(() => Sound(rsaPrivate.Modulus, rsaPrivate.PublicExponent, rsaPrivate.Exponent, rsaPrivate.P, rsaPrivate.Q, openSshFormat, crt), "invalid ssh-rsa private key"));
             default:
-                throw new FormatException($"unsupported private key type: {privateKey.GetType().Name}");
+                throw UnsupportedKeyType();
         }
     }
 
@@ -469,9 +502,9 @@ internal static class SshKeyParser
     private static ReadOnlySpan<byte> OpenSshMagic => "openssh-key-v1\0"u8;
     private const int Ed25519PrivateKeyFieldSize = 64;
 
-    // What OpenSSH and go-age refuse in an unprotected blob but BouncyCastle or SSH.NET read
-    // (see ParseOpenSshBlob). Only as far as these two checks need: a blob too short for them
-    // is the readers' to refuse, in their words.
+    // What go-age refuses in an unprotected blob but BouncyCastle or SSH.NET read (see
+    // ParseOpenSshBlob). Only as far as these checks need: a blob too short for them is the
+    // readers' to refuse, in their words.
     private static void CheckWhatGoAgeRefuses(ReadOnlySpan<byte> blob)
     {
         if (!blob.StartsWith(OpenSshMagic))
@@ -480,17 +513,23 @@ internal static class SshKeyParser
         var rest = blob[OpenSshMagic.Length..];
 
         // cipher and KDF ("none"), KDF options (empty), the key count, the public key, and then
-        // the private section: two check values, the key type, and for ssh-ed25519 the public
-        // key and the private key field, its 32-byte seed and then the public key again.
+        // the private section: two check values and the key type.
         if (!(TryReadField(ref rest, out _) && TryReadField(ref rest, out _) && TryReadField(ref rest, out _)
               && rest.Length >= 4 && Skip(ref rest, 4) && TryReadField(ref rest, out _)
               && TryReadField(ref rest, out var section) && section.Length >= 8 && Skip(ref section, 8)
-              && TryReadField(ref section, out var keyType) && keyType.SequenceEqual("ssh-ed25519"u8)
-              && TryReadField(ref section, out _) && TryReadField(ref section, out var privateKeyField)))
+              && TryReadField(ref section, out var keyType)))
             return;
 
+        if (keyType.SequenceEqual("ssh-rsa"u8))
+            return;
+
+        if (!keyType.SequenceEqual("ssh-ed25519"u8))
+            throw UnsupportedKeyType();
+
+        // The public key, and then the private key field: the 32-byte seed and the public key again.
         // x/crypto ssh: "ssh: private key unexpected length"; ssh-keygen -y: "invalid format".
-        if (privateKeyField.Length != Ed25519PrivateKeyFieldSize)
+        if (TryReadField(ref section, out _) && TryReadField(ref section, out var privateKeyField)
+            && privateKeyField.Length != Ed25519PrivateKeyFieldSize)
             throw new FormatException($"invalid OpenSSH private key: an ssh-ed25519 private key of {privateKeyField.Length} bytes, not {Ed25519PrivateKeyFieldSize}");
 
         static bool Skip(ref ReadOnlySpan<byte> span, int count)
@@ -513,6 +552,13 @@ internal static class SshKeyParser
         rest = rest[(4 + length)..];
         return true;
     }
+
+    /// <summary>
+    /// The error for a key of a type age does not read. It does not repeat the type: that is the
+    /// file's own text, and in a damaged file it may run on into the key.
+    /// </summary>
+    public static FormatException UnsupportedKeyType() =>
+        new("unsupported SSH key type: only ssh-ed25519 and ssh-rsa keys work with age");
 
     private static FormatException PassphraseProtected() =>
         new("the SSH key is passphrase-protected; " +
@@ -600,12 +646,18 @@ internal static class SshKeyParser
     /// seconds at 16384 bits. go-age has no such test, and AgeSharp needs none: the modulus of a
     /// private key must be p·q, and a public key with a prime one harms only its owner. So the
     /// test is switched off while <paramref name="parse"/> runs, on this thread alone.
+    /// <para>
+    /// The numbers of a DSA public key take it as long to check, and an OpenSSH file may name one
+    /// next to a private key of another type; go-age passes over it. So the size BouncyCastle allows
+    /// a DSA key is set to 0 as well, and it refuses every one before that check.
+    /// </para>
     /// </remarks>
     private static T FromBouncyCastle<T>(Func<T> parse, string what)
     {
         try
         {
-            return Properties.WithThreadProperty(Properties.RsaMaxMRTests, "0", parse);
+            return Properties.WithThreadProperty(Properties.RsaMaxMRTests, "0",
+                () => Properties.WithThreadProperty(Properties.DsaMaxSize, "0", parse));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException
                                        or IndexOutOfRangeException or InvalidCastException

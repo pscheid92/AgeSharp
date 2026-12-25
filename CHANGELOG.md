@@ -110,6 +110,8 @@ Compared with preview.7, for the parts of the API that carried over.
   everywhere. Ten parsers and every identity threw `NullReferenceException`.
 - A file key of the wrong size from a plugin is `AgePluginException` (was
   `AgeFormatException`).
+- A PEM public key of an unknown type given to `SshIdentity.Parse` is a `FormatException`, as
+  documented (was BouncyCastle's `SecurityUtilityException`).
 - The SSH identities' `Recipient` throws `ObjectDisposedException` after `Dispose`, as the
   interface says.
 
@@ -135,6 +137,8 @@ Compared with preview.7, for the parts of the API that carried over.
   (without repeating it), a recipient or SSH public key given to an identity parser, a key
   of another type (with the parser that reads it), and a whole recipients or identity file
   given where one key is expected (with `Recipients.Parse` or `Identities.Parse`).
+- An SSH private key of a type age does not read, such as DSA or ECDSA, is called that in every
+  file format. The error named a BouncyCastle class, or said that the key was broken.
 - A file that does not start with an age version line is "not an age file", as go-age's
   "unexpected intro", whatever it is and however it is read. A picture was only "non-ASCII
   byte 0x89 in header", and text without a line end "no trailing newline". "unsupported
@@ -166,6 +170,10 @@ Compared with preview.7, for the parts of the API that carried over.
   modulus is prime was refused, and is now read.
 - A line that says `ssh-rsa` or `ssh-ed25519` but holds another type of key is refused before its
   numbers are checked, which took seconds for a large DSA key.
+- An SSH private key of a type age does not read is refused before its numbers are checked, which
+  took ten seconds for a DSA key of 8 kB. An OpenSSH file with an `ssh-ed25519` or `ssh-rsa` key next
+  to a DSA public key took as long, and is now read at once: only the private key counts. A PEM label
+  with other spacing inside it, such as `RSA  PRIVATE KEY`, is no longer read.
 - An indented armor begin line, and non-ASCII in a Bech32 key, are refused.
 - Whitespace around armor is what Unicode calls whitespace, in UTF-8: a line of vertical tabs,
   form feeds or no-break spaces before it or after it no longer has the file refused.

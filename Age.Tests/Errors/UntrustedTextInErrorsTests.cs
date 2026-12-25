@@ -166,12 +166,13 @@ public class UntrustedTextInErrorsTests
         Assert.Equal("unsupported SSH key type: \"ssh-\\x1b[2J\\x1b]0;owned\\x07evil\"", ex.Message);
     }
 
-    // BouncyCastle names what it could not read, here the curve of an ECDSA key.
+    // BouncyCastle names what it could not read, here the curve of an ECDSA public key. The private
+    // section ends after its check values, or AgeSharp would refuse the type of key it names first.
     [Fact]
     public void WhatBouncyCastleSaysAboutAKeyFile_IsWrittenOut()
     {
         var publicKey = Concat(Str("ecdsa-sha2-nistp256"u8), Str(Encoding.ASCII.GetBytes(Hostile + "evil")), Str(new byte[65]));
-        var blob = Concat("openssh-key-v1\0"u8.ToArray(), Str("none"u8), Str("none"u8), Str([]), [0, 0, 0, 1], Str(publicKey), Str(new byte[16]));
+        var blob = Concat("openssh-key-v1\0"u8.ToArray(), Str("none"u8), Str("none"u8), Str([]), [0, 0, 0, 1], Str(publicKey), Str(new byte[8]));
         var pem = $"-----BEGIN OPENSSH PRIVATE KEY-----\n{Convert.ToBase64String(blob)}\n-----END OPENSSH PRIVATE KEY-----\n";
 
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
