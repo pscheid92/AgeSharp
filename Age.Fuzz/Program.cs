@@ -1,15 +1,20 @@
 using Age.Fuzz;
 
-// Age.Fuzz — a mutation fuzzer over AgeSharp's parsers and the plugin protocol; see README.md.
+// Age.Fuzz — a mutation fuzzer over AgeSharp's parsers and the plugin protocol, and a comparison of
+// AgeSharp with go-age; see README.md.
 //
 //   run [--seconds N] [--seed N] [--out DIR] [TARGET ...]   every target, or those named, in parallel
 //   replay TARGET FILE                            one input, to reproduce a finding
 //   profile TARGET                                every seed, timed, slowest first
 //   worker TARGET SECONDS OUT SEED                one target in this process (what run starts)
+//   compare [--cases N] [--seed N] [--out DIR] [COMPARISON ...]   AgeSharp and go-age, asked the same
+//   replay compare FILE                           one input, to reproduce a difference
 return args switch
 {
     [] => Orchestrator.Run([]),
     ["run", .. var rest] => Orchestrator.Run(rest),
+    ["compare", .. var rest] => Comparisons.Run(rest),
+    ["replay", "compare", var file] => Comparisons.Replay(file),
     ["replay", var target, var file] => Replay(target, file),
     ["profile", var target] => Profile(target),
     ["worker", var target, var seconds, var outDir, var seed] => Worker.Run(target, int.Parse(seconds), outDir, int.Parse(seed)),
@@ -62,6 +67,7 @@ static string Start(byte[] seed)
 static int Usage()
 {
     Console.Error.WriteLine("usage: Age.Fuzz [run [--seconds N] [--seed N] [--out DIR] [TARGET ...]] | replay TARGET FILE | profile TARGET");
+    Console.Error.WriteLine("       Age.Fuzz compare [--cases N] [--seed N] [--out DIR] [COMPARISON ...] | replay compare FILE");
     Console.Error.WriteLine($"targets: {string.Join(", ", Targets.Names)}");
     return 2;
 }

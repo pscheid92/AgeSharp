@@ -46,7 +46,8 @@ In a report, compare a file's *Undetected* with the number after its name here.
 The reasons:
 
 - *secret*: a key or a plaintext isn't cleared, in memory that no test can look at afterwards. What
-  `Dispose` promises to clear is tested.
+  `Dispose` promises to clear is tested, and `make memory` looks at the rest (see
+  [Age.MemoryCheck/README.md](../Age.MemoryCheck/README.md)).
 - *pool*: a buffer isn't given back to the array pool, which then makes a new one.
 - *nothing held*: what isn't disposed holds nothing.
 - *done already*: doing it again, or not at all, changes nothing.

@@ -11,7 +11,7 @@ internal static class AgeCli
     private static readonly ReferenceCli Age = new("age");
 
     public static string? AgePath => Age.Path;
-    public static string? AgeKeygenPath { get; } = ReferenceCli.Find("age-keygen");
+    public static string? AgeKeygenPath { get; } = Programs.Find("age-keygen");
 
     public static bool Available => Age.Available;
     public static bool KeygenAvailable => AgeKeygenPath is not null;

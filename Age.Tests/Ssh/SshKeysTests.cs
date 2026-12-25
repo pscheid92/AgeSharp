@@ -18,7 +18,7 @@ public class SshKeysTests
     [SkippableFact]
     public void Interop_SshKeygenReadsTheHelpersOpenSshRsaKey_AsTheSameKey()
     {
-        var sshKeygen = ReferenceCli.Find("ssh-keygen");
+        var sshKeygen = Programs.Find("ssh-keygen");
         Skip.If(sshKeygen is null, "ssh-keygen not found on PATH");
 
         var key = SshKeys.NewRsaKey();

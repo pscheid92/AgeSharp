@@ -11,35 +11,8 @@ internal static class Orchestrator
 {
     public static int Run(string[] args)
     {
-        var seconds = 60;
-        var seed = Random.Shared.Next(1, 1_000_000);
-        var outDir = Path.Combine(Path.GetTempPath(), "agesharp-fuzz", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-        var names = new List<string>();
-
-        for (var i = 0; i < args.Length; i++)
-        {
-            switch (args[i])
-            {
-                case "--seconds" when i + 1 < args.Length:
-                    seconds = int.Parse(args[++i]);
-                    break;
-                case "--seed" when i + 1 < args.Length:
-                    seed = int.Parse(args[++i]);
-                    break;
-                case "--out" when i + 1 < args.Length:
-                    outDir = Path.GetFullPath(args[++i]);
-                    break;
-                case var name when Targets.Names.Contains(name):
-                    names.Add(name);
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown argument \"{args[i]}\"; targets: {string.Join(", ", Targets.Names)}");
-                    return 2;
-            }
-        }
-
-        if (names.Count == 0)
-            names.AddRange(Targets.Names);
+        if (Options.Parse(args, "--seconds", 60, Targets.Names) is not var (seconds, seed, outDir, names))
+            return 2;
 
         Directory.CreateDirectory(outDir);
         Console.WriteLine($"fuzzing {string.Join(", ", names)} for {seconds} s each, seed {seed}; findings go to {outDir}");

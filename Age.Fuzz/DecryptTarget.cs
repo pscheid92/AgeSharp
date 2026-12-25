@@ -43,7 +43,12 @@ internal static class DecryptTarget
         }
     }
 
-    private static string Decrypt(Identities identities, byte[] data)
+    private static string Decrypt(Identities identities, byte[] data) =>
+        FourWays(identities, data) is { Failure: { } failure } ? Outcomes.Shape(failure) : "ok";
+
+    /// <summary>What all four ways ended in: the plaintext, or why there is none.</summary>
+    /// <exception cref="Finding">They did not all end in the same.</exception>
+    public static (byte[]? Plaintext, AgeException? Failure) FourWays(Identities identities, byte[] data)
     {
         var sizes = new Random(BitConverter.ToInt32(SHA256.HashData(data)));
         var readSize = sizes.Next(1, 70_000);
@@ -78,10 +83,10 @@ internal static class DecryptTarget
         if (all.Select(o => o.Failure?.GetType()).Distinct().Count() > 1)
             throw new Finding($"the decrypt paths fail differently: {pattern}", detail);
 
-        return all[0].Plaintext is not null ? "ok" : Outcomes.Shape(all[0].Failure!);
+        return all[0];
     }
 
-    private static (byte[]? Plaintext, AgeException? Failure) Outcome(Func<byte[]> decrypt)
+    public static (byte[]? Plaintext, AgeException? Failure) Outcome(Func<byte[]> decrypt)
     {
         try
         {

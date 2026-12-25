@@ -350,7 +350,7 @@ public class GoAgeParsingTests
         Skip.IfNot(GoAgeOracle.Available, $"{GoAgeOracle.Name} not found on PATH (go install -C tools/go-age-oracle .)");
 
         var cases = Pairs.SelectMany(pair => (pair.Inputs?.Invoke() ?? SingleInputs()).Select(input => (pair, input))).ToList();
-        var verdicts = GoAgeOracle.Ask([.. cases.Select(c => (c.pair.Op, c.input.Input))]);
+        var verdicts = GoAgeOracle.Ask([.. cases.Select(c => new GoAgeOracle.Question(c.pair.Op, c.input.Input))]);
 
         var problems = new List<string>();
         var bothAccept = new HashSet<string>();
@@ -407,7 +407,7 @@ public class GoAgeParsingTests
     public void Interop_AFileEncryptedToAPassphrase_IsDecryptedByGoAge()
     {
         var age = new ReferenceCli("age", new Dictionary<string, string> { ["AGE_PASSPHRASE"] = "correct horse battery staple" });
-        Skip.IfNot(age.Available && ReferenceCli.Find("age-plugin-batchpass") is not null, "age and age-plugin-batchpass not found on PATH");
+        Skip.IfNot(age.Available && Programs.Find("age-plugin-batchpass") is not null, "age and age-plugin-batchpass not found on PATH");
         var plaintext = Encoding.UTF8.GetBytes("encrypted to a passphrase by AgeSharp");
         using var passphrase = new Passphrase("correct horse battery staple", workFactor: 10);
 

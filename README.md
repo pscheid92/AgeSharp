@@ -622,10 +622,13 @@ make test       # Run all tests (interop tests need the tools below)
 make wasm       # Check AgeSharp on .NET's browser runtime (needs Node)
 make bench      # Run BenchmarkDotNet benchmarks
 make fuzz       # Fuzz the parsers and the plugin protocol for a minute (FUZZ_SECONDS=900 for longer)
+make compare    # Compare AgeSharp with go-age on generated files (needs Go; COMPARE_CASES=200000 for more)
+make memory     # Search memory for secrets that AgeSharp should have cleared (only on macOS)
 make mutation   # Check that the tests notice changes to the security-critical code (takes hours; F=path for one file)
 ```
 
-[Age.Fuzz/README.md](https://github.com/pscheid92/AgeSharp/blob/main/Age.Fuzz/README.md) says what the fuzzer checks and how to reproduce a finding.
+[Age.Fuzz/README.md](https://github.com/pscheid92/AgeSharp/blob/main/Age.Fuzz/README.md) says what the fuzzer and the comparison check and how to reproduce a finding.
+[Age.MemoryCheck/README.md](https://github.com/pscheid92/AgeSharp/blob/main/Age.MemoryCheck/README.md) says what the memory check searches for and how to read its results.
 [docs/MUTATION_TESTING.md](https://github.com/pscheid92/AgeSharp/blob/main/docs/MUTATION_TESTING.md) says what the mutation run covers and how to read its report.
 
 ### Interop tests
@@ -652,9 +655,10 @@ On macOS or Linux, a full run skips only the three Windows-only tests.
 | `Age.TestKit` | The C2SP conformance vectors, each read every way AgeSharp reads a file |
 | `Age.TestPlugin` | A plugin built on `AgePlugin`, which the plugin tests run as a process |
 | `Age.WasmCheck` | Checks AgeSharp on the .NET runtime that Blazor WebAssembly apps use; not in the solution |
-| `Age.Fuzz` | A mutation fuzzer over the parsers and the plugin protocol |
+| `Age.Fuzz` | A mutation fuzzer over the parsers and the plugin protocol, and the comparison with go-age on generated files |
+| `Age.MemoryCheck` | Searches the memory of processes that have used AgeSharp for secrets left behind; only on macOS |
 | `Age.Benchmarks` | BenchmarkDotNet benchmarks |
-| `tools/go-age-oracle` | A small Go program that asks go-age's library what it accepts, for `GoAgeParsingTests` |
+| `tools/go-age-oracle` | A small Go program that asks go-age's library what it accepts, for `GoAgeParsingTests` and `make compare` |
 
 Inside `Age`, the public types sit at the top or in a folder named after the domain concept
 they serve. All of them are in the `AgeSharp` namespace. Internal code takes its folder's

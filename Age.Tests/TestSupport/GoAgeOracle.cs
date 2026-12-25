@@ -6,16 +6,26 @@ namespace Age.Tests;
 
 /// <summary>
 /// <c>go-age-oracle</c> (tools/go-age-oracle): go-age's own library, asked whether it
-/// accepts each input given to one of its parse functions. Tests that need it skip when it is
-/// not on PATH; CI builds it and fails if it is missing.
+/// accepts each input given to one of its functions. Tests that need it skip when it is not on
+/// PATH; CI builds it and fails if it is missing. Age.Fuzz asks it too.
 /// </summary>
 internal static class GoAgeOracle
 {
     public const string Name = "go-age-oracle";
 
-    public static string? Path { get; } = ReferenceCli.Find(Name);
+    public static string? Path { get; } = Programs.Find(Name);
 
     public static bool Available => Path is not null;
+
+    /// <summary>
+    /// What go-age is asked: an op of the oracle, and what that op is given. The ops that parse take
+    /// a text; those that decrypt take a file, and the keys or passphrases that are to open it.
+    /// </summary>
+    public sealed record Question(
+        [property: JsonPropertyName("op")] string Op,
+        [property: JsonPropertyName("input")] string? Input = null,
+        [property: JsonPropertyName("file")] byte[]? File = null,
+        [property: JsonPropertyName("identities")] string[]? Identities = null);
 
     /// <summary>What go-age said about one input: accepted or not, and the facts it reported.</summary>
     public sealed record Verdict(
@@ -26,8 +36,8 @@ internal static class GoAgeOracle
         public string? Fact(string name) => Facts is not null && Facts.TryGetValue(name, out var value) ? value : null;
     }
 
-    /// <summary>Asks go-age about every request at once, in one process, and returns its verdicts in order.</summary>
-    public static IReadOnlyList<Verdict> Ask(IReadOnlyList<(string Op, string Input)> requests)
+    /// <summary>Asks go-age every question at once, in one process, and returns its verdicts in order.</summary>
+    public static IReadOnlyList<Verdict> Ask(IReadOnlyList<Question> questions)
     {
         var psi = new ProcessStartInfo(Path!)
         {
@@ -40,7 +50,7 @@ internal static class GoAgeOracle
         using var process = Process.Start(psi)!;
 
         // The program reads all of its input before it writes anything, so writing first cannot deadlock.
-        process.StandardInput.Write(JsonSerializer.Serialize(requests.Select(r => new { op = r.Op, input = r.Input })));
+        JsonSerializer.Serialize(process.StandardInput.BaseStream, questions);
         process.StandardInput.Close();
 
         var stdout = process.StandardOutput.ReadToEnd();
@@ -53,8 +63,8 @@ internal static class GoAgeOracle
         var verdicts = JsonSerializer.Deserialize<List<Verdict>>(stdout)
                        ?? throw new InvalidOperationException($"{Name} wrote no verdicts");
 
-        return verdicts.Count == requests.Count
+        return verdicts.Count == questions.Count
             ? verdicts
-            : throw new InvalidOperationException($"{Name} answered {verdicts.Count} of {requests.Count} requests");
+            : throw new InvalidOperationException($"{Name} answered {verdicts.Count} of {questions.Count} questions");
     }
 }

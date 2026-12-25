@@ -52,7 +52,7 @@ public class TaggedRecipientInteropTests
     public void WhatOneEncryptsToATaggedRecipient_GoAgesPluginDecrypts(string kind, string encryptor, string decryptor)
     {
         Skip.IfNot(AgeCli.Available, "age CLI not found on PATH");
-        Skip.If(ReferenceCli.Find(Plugin) is null, $"{Plugin} not found on PATH");
+        Skip.If(Programs.Find(Plugin) is null, $"{Plugin} not found on PATH");
 
         var recipient = GoAgeRecipient(kind);
 
