@@ -491,6 +491,11 @@ public class MyIdentity : IIdentity
 A recipient whose files must not be mixed with others (as post-quantum ones must
 not be mixed with classical ones) implements `IRecipientWithLabels` and returns
 its labels with its stanzas; every recipient of a file must carry the same set.
+A recipient that delegates to another one, to log its use, say, must pass on the
+other's labels, so it implements `IRecipientWithLabels` too. With `IRecipient`
+alone they are lost without an error, and a post-quantum recipient could share a
+file with a classical one.
+
 An identity that knows its recipient implements `IIdentityWithRecipient`.
 
 When decrypting, AgeSharp's own identities (X25519, ML-KEM-768-X25519, scrypt) are

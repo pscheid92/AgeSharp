@@ -6,7 +6,7 @@ what has changed on `main` since the last one, so it can become the next release
 
 ## Unreleased
 
-Changes since `v0.2.0-preview.7` (#108–#160).
+Changes since `v0.2.0-preview.7`, from #108 on.
 
 The public API was rebuilt around domain types and is now frozen: `PublicAPI.Shipped.txt`
 lists it, and it changes only by additions from here on. Code written against preview.7
