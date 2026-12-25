@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using AgeSharp;
-using Org.BouncyCastle.OpenSsl;
+using AgeSharp.Ssh.Keys;
 
 namespace Age.Fuzz;
 
@@ -98,7 +98,7 @@ internal static class Targets
     {
         try
         {
-            ReadOnlySpan<byte> rest = new PemReader(new StringReader(key)).ReadPemObject().Content.AsSpan("openssh-key-v1\0".Length);
+            ReadOnlySpan<byte> rest = PemBlock.Read(key).Content.AsSpan("openssh-key-v1\0".Length);
             ReadString(ref rest); // the cipher
             ReadString(ref rest); // the KDF
             var options = ReadString(ref rest);

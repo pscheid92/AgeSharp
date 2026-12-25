@@ -17,7 +17,7 @@ internal static class SshNetKeys
 {
     /// <summary>The key type, public key and private key of what SSH.NET read.</summary>
     /// <param name="key">The key SSH.NET read.</param>
-    /// <param name="openSshFormat">Whether it came from an OpenSSH key file (see <see cref="SshKeyParser.Describe"/>).</param>
+    /// <param name="openSshFormat">Whether it came from an OpenSSH key file (see <see cref="SshKeyParser.FromRsaNumbers"/>).</param>
     /// <exception cref="FormatException">It is not a usable ssh-ed25519 or ssh-rsa key.</exception>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) From(Key key, bool openSshFormat) => key switch
     {
@@ -63,7 +63,7 @@ internal static class SshNetKeys
         try
         {
             return seed.Length == Ed25519PrivateKeyParameters.KeySize
-                ? SshKeyParser.Describe(new Ed25519PrivateKeyParameters(seed), openSshFormat: true)
+                ? SshKeyParser.Describe(new Ed25519PrivateKeyParameters(seed))
                 : throw new FormatException("invalid OpenSSH private key: malformed ssh-ed25519 key");
         }
         finally

@@ -129,6 +129,8 @@ public class SshParsingErrorTests
         ["no PEM block"] = ("not a key file", "no PEM block: a key file's -----BEGIN line must start at the beginning of a line"),
         ["pkcs#1 body not a key"] = ("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n", "invalid PEM private key: "),
         ["pkcs#8 body not a key"] = ("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n", "invalid PEM private key: "),
+        ["pkcs#1 of version 1, for more than two primes"] = (Pem("RSA PRIVATE KEY", Pkcs1(version: 1)), "invalid PEM private key: not an RSA key of two primes"),
+        ["pkcs#1 with a number too many"] = (Pem("RSA PRIVATE KEY", Pkcs1(version: 0, DerInteger.One)), "invalid PEM private key: not a PKCS#1 key in DER"),
         ["pkcs#8 label over a pkcs#1 key"] = (Pem("PRIVATE KEY", Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(Rsa2048.Private).ParsePrivateKey().GetEncoded()), "invalid PEM private key: "),
         ["openssh body not a key"] = (Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0 not really"u8.ToArray()), InvalidOpenSshKey),
         ["openssh body truncated"] = (Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0"u8.ToArray()), InvalidOpenSshKey),
@@ -150,6 +152,14 @@ public class SshParsingErrorTests
     };
 
     private static byte[] NoKey => [1, 2, 3];
+
+    // Rsa2048's PKCS#1 with another version, and with more after its numbers.
+    private static byte[] Pkcs1(int version, params Asn1Encodable[] more)
+    {
+        var numbers = (Asn1Sequence)Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(Rsa2048.Private).ParsePrivateKey();
+        Asn1Encodable[] changed = [DerInteger.ValueOf(version), .. numbers.Skip(1), .. more];
+        return new DerSequence(changed).GetEncoded();
+    }
 
     private static string Pkcs8KeyOfType(DerObjectIdentifier algorithm) =>
         Pem("PRIVATE KEY", new PrivateKeyInfo(new AlgorithmIdentifier(algorithm), new DerOctetString(NoKey)).GetEncoded());
@@ -177,7 +187,7 @@ public class SshParsingErrorTests
     [Fact]
     public void Describe_KeyOfAnotherType_ThrowsFormatException()
     {
-        var ex = Assert.Throws<FormatException>(() => SshKeyParser.Describe(new X25519PrivateKeyParameters(new byte[32]), openSshFormat: false));
+        var ex = Assert.Throws<FormatException>(() => SshKeyParser.Describe(new X25519PrivateKeyParameters(new byte[32])));
 
         Assert.Equal(AnotherType, ex.Message);
     }
@@ -483,9 +493,9 @@ public class SshParsingErrorTests
         Assert.Contains("incorrect public exponent", ex.Message);
     }
 
-    // What Go's checks do not cover keeps BouncyCastle's own error: here an even modulus.
+    // The modulus must be p·q, in PKCS#1 as in an OpenSSH key.
     [Fact]
-    public void ParseSshIdentity_Pkcs1RsaWithAnEvenModulus_KeepsBouncyCastlesError()
+    public void ParseSshIdentity_Pkcs1RsaWithAnotherModulus_SaysItsPartsDoNotBelongTogether()
     {
         var key = (RsaPrivateCrtKeyParameters)Rsa1024.Private;
         var der = new Org.BouncyCastle.Asn1.Pkcs.RsaPrivateKeyStructure(
@@ -495,7 +505,7 @@ public class SshParsingErrorTests
 
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
 
-        Assert.StartsWith("invalid PEM private key", ex.Message);
+        Assert.Equal(PartsOfDifferentKeys, ex.Message);
     }
 
     // An ssh-rsa key cut off in a length field or in the number after it, or with an empty

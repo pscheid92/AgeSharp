@@ -20,6 +20,13 @@ internal static class SshKeys
         return rsa.ExportRSAPrivateKeyPem();
     }
 
+    /// <summary>An unprotected 2048-bit RSA private key in PKCS#8 PEM.</summary>
+    public static string RsaPkcs8Pem()
+    {
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        return rsa.ExportPkcs8PrivateKeyPem();
+    }
+
     /// <summary>A new RSA key pair, of 2048 bits unless asked otherwise.</summary>
     public static RsaPrivateCrtKeyParameters NewRsaKey(int bits = 2048, long exponent = 65537)
     {

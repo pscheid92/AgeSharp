@@ -2,11 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using AgeSharp.Format.Headers;
 using Org.BouncyCastle.Crypto;
-using Org.BouncyCastle.Utilities.IO.Pem;
 using Renci.SshNet;
 using Renci.SshNet.Security;
 using BcBigInteger = Org.BouncyCastle.Math.BigInteger;
-using PemReader = Org.BouncyCastle.OpenSsl.PemReader;
 
 namespace AgeSharp.Ssh.Keys;
 
@@ -54,12 +52,14 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
     public byte[] PublicKey { get; }
 
     /// <summary>Whether the text is a PKCS#1 key with legacy PEM encryption headers.</summary>
-    public static bool IsLegacyProtected(string pemText) =>
-        pemText.Contains($"-----BEGIN {PemType}-----", StringComparison.Ordinal)
-        && (pemText.Contains("Proc-Type:", StringComparison.Ordinal) || pemText.Contains("DEK-Info:", StringComparison.Ordinal));
+    public static bool IsLegacyProtected(string pemText)
+    {
+        using var pem = PemBlock.Find(pemText);
+        return pem is { Label: PemType } && pem.Headers.Any(header => header.Name is "Proc-Type" or "DEK-Info");
+    }
 
     /// <summary>Reads the key file without decrypting it.</summary>
-    /// <param name="pemText">The key file.</param>
+    /// <param name="pemText">The key file, one that <see cref="IsLegacyProtected"/>.</param>
     /// <param name="publicKey">The ssh-rsa public key the key file is for, in SSH wire format.</param>
     /// <exception cref="FormatException">
     /// The key file is malformed. A cipher that cannot be decrypted here is accepted, and
@@ -67,33 +67,12 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
     /// </exception>
     public static LegacyPemSshKey Parse(string pemText, byte[] publicKey)
     {
-        SshKeyParser.RequirePemBlock(pemText);
+        using var pem = PemBlock.Read(pemText);
 
-        PemObject pem;
-
-        try
-        {
-            var reader = new PemReader(new StringReader(pemText));
-            pem = reader.ReadPemObject() ?? throw new FormatException("invalid legacy PEM SSH key: no PEM block");
-
-            if (reader.ReadPemObject() is not null)
-                throw new FormatException("invalid legacy PEM SSH key: the file holds more than one PEM block");
-        }
-        catch (Exception ex) when (ex is not FormatException and not OutOfMemoryException)
-        {
-            // BouncyCastle reports bad base64 and broken framing with whatever it hit.
-            throw new FormatException($"invalid legacy PEM SSH key: {Printable(ex.Message, int.MaxValue)}", ex);
-        }
-
-        if (pem.Type != PemType)
-            throw new FormatException($"invalid legacy PEM SSH key: expected {PemType}");
-
-        var headers = pem.Headers.Cast<PemHeader>().ToList();
-
-        if (Header(headers, "Proc-Type") != "4,ENCRYPTED")
+        if (Header(pem, "Proc-Type")?.Contains("ENCRYPTED", StringComparison.Ordinal) != true)
             throw new FormatException("invalid legacy PEM SSH key: missing Proc-Type: 4,ENCRYPTED");
 
-        var dekInfo = Header(headers, "DEK-Info")
+        var dekInfo = Header(pem, "DEK-Info")
                       ?? throw new FormatException("invalid legacy PEM SSH key: missing DEK-Info");
 
         var comma = dekInfo.IndexOf(',');
@@ -112,7 +91,7 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
             throw new FormatException("invalid legacy PEM SSH key: the IV is not hex", ex);
         }
 
-        var body = pem.Content;
+        var body = pem.Content.ToArray();
 
         if (body.Length == 0)
             throw new FormatException("invalid legacy PEM SSH key: no encrypted key");
@@ -198,14 +177,14 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
     private static string Printable(string text, int maxLength) =>
         string.Concat(text.Take(maxLength).Select(c => c is >= ' ' and <= '~' ? c : '?'));
 
-    // A header's value, or null when it is absent. BouncyCastle's reader keeps a header given
-    // twice, and which one would count is anyone's guess, so that is malformed.
-    private static string? Header(List<PemHeader> headers, string name)
+    // A header's value, or null when it is absent. A header given twice is malformed: which one
+    // counts is anyone's guess, the first to OpenSSH and the last to go-age.
+    private static string? Header(PemBlock pem, string name)
     {
-        var matching = headers.Where(h => h.Name == name).ToList();
+        var matching = pem.Headers.Where(header => header.Name == name).ToList();
 
         return matching.Count <= 1
-            ? matching.SingleOrDefault()?.Value
+            ? matching.SingleOrDefault().Value
             : throw new FormatException($"invalid legacy PEM SSH key: the {name} header is given more than once");
     }
 }

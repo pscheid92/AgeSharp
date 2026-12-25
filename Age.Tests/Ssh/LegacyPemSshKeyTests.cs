@@ -198,28 +198,50 @@ public class LegacyPemSshKeyTests
         Assert.DoesNotContain('\u001b', ex.Message);
     }
 
-    public static TheoryData<string, Func<string, string>> MalformedHeaders => new()
+    private static readonly Dictionary<string, (Func<string, string> Change, string Error)> Malformed = new()
     {
-        { "no DEK-Info", pem => RemoveLine(pem, "DEK-Info:") },
-        { "no Proc-Type", pem => RemoveLine(pem, "Proc-Type:") },
-        { "IV not hex", pem => ReplaceIv(pem, iv => "ZZ" + iv[2..]) },
-        { "IV too short", pem => ReplaceIv(pem, iv => iv[2..]) },
-        { "IV too long", pem => ReplaceIv(pem, iv => iv + "00") },
-        { "body not base64", pem => pem.Replace("-----END", "!!!!\n-----END") },
-        { "body not whole blocks", pem => TruncateBody(pem, 3) },
-        { "no body", pem => TruncateBody(pem, int.MaxValue) },
-        { "a second key after it", pem => pem + pem },
+        ["no DEK-Info"] = (pem => RemoveLine(pem, "DEK-Info:"), "invalid legacy PEM SSH key: missing DEK-Info"),
+        ["no Proc-Type"] = (pem => RemoveLine(pem, "Proc-Type:"), "invalid legacy PEM SSH key: missing Proc-Type: 4,ENCRYPTED"),
+        ["Proc-Type without ENCRYPTED"] = (pem => pem.Replace("4,ENCRYPTED", "4,MIC-CLEAR"), "invalid legacy PEM SSH key: missing Proc-Type: 4,ENCRYPTED"),
+        ["no IV"] = (pem => ReplaceIv(pem, _ => "").Replace("AES-128-CBC,", "AES-128-CBC"), "invalid legacy PEM SSH key: DEK-Info has no IV"),
+        ["IV not hex"] = (pem => ReplaceIv(pem, iv => "ZZ" + iv[2..]), "invalid legacy PEM SSH key: the IV is not hex"),
+        ["IV too short"] = (pem => ReplaceIv(pem, iv => iv[2..]), "invalid legacy PEM SSH key: AES-128-CBC needs a 16-byte IV"),
+        ["IV too long"] = (pem => ReplaceIv(pem, iv => iv + "00"), "invalid legacy PEM SSH key: AES-128-CBC needs a 16-byte IV"),
+        ["body not base64"] = (pem => pem.Replace("-----END", "!!!!\n-----END"), SshKeysGoAgeRefusesTests.NoPemBlock),
+        ["body not whole blocks"] = (pem => TruncateBody(pem, 3), "invalid legacy PEM SSH key: the encrypted key is not whole AES-128-CBC blocks"),
+        ["no body"] = (pem => TruncateBody(pem, int.MaxValue), "invalid legacy PEM SSH key: no encrypted key"),
+        ["a space before the END line"] = (pem => pem.Replace("-----END", " -----END"), SshKeysGoAgeRefusesTests.NoPemBlock),
     };
 
+    public static TheoryData<string> MalformedKeyFiles => [.. Malformed.Keys];
+
     [Theory]
-    [MemberData(nameof(MalformedHeaders))]
-    public void AMalformedKeyFile_IsRefusedWhenRead(string because, Func<string, string> change)
+    [MemberData(nameof(MalformedKeyFiles))]
+    public void AMalformedKeyFile_IsRefusedWhenRead(string what)
     {
-        var pem = change(Key("rsa_legacy_pem"));
+        var (change, error) = Malformed[what];
 
-        var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem, Key("rsa_plain.pub"), NeverAsked));
+        var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(change(Key("rsa_legacy_pem")), Key("rsa_plain.pub"), NeverAsked));
 
-        Assert.False(string.IsNullOrEmpty(ex.Message), because);
+        Assert.Equal(error, ex.Message);
+    }
+
+    // go-age reads these as well: only the first block counts, as in any other key file, only the
+    // two headers, and of Proc-Type only the word ENCRYPTED.
+    [Fact]
+    public void AnotherKeyAfterIt_IsIgnored() => AssertDecrypts(Key("rsa_legacy_pem") + Key("ed25519_plain"));
+
+    [Fact]
+    public void AnotherHeader_IsIgnored() => AssertDecrypts(Key("rsa_legacy_pem").Replace("DEK-Info:", "Comment: x\nDEK-Info:"));
+
+    [Fact]
+    public void AProcTypeWithASpaceInIt_IsRead() => AssertDecrypts(Key("rsa_legacy_pem").Replace("4,ENCRYPTED", "4, ENCRYPTED"));
+
+    private static void AssertDecrypts(string pem)
+    {
+        using var identity = SshIdentity.Parse(pem, Key("rsa_plain.pub"), () => Passphrase.ToCharArray());
+
+        Assert.Equal(Plaintext, Decrypt(Encrypt(PlainRecipient()), identity));
     }
 
     [Fact]

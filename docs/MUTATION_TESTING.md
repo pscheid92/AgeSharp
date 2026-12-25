@@ -8,7 +8,7 @@ change is caught. When all of them pass, the change *survives*: either a test is
 change makes no difference.
 
 ```sh
-make mutation                                   # every file: about 3 hours 40 minutes on an 8-core Mac
+make mutation                                   # every file: about 4 hours on an 8-core Mac
 make mutation F=Streaming/StreamEncryption.cs   # one file, named from inside Age/: at least 5 minutes
 make mutation F='Format/Armor/*.cs'             # some files
 ```
@@ -40,7 +40,7 @@ recipients, HPKE, encrypted identity files, and the SSH recipients and identitie
 
 ## What survives
 
-In a run on macOS, 169 changes survive, each because it makes no difference that a test could see.
+In a run on macOS, 167 changes survive, each because it makes no difference that a test could see.
 In a report, compare a file's *Undetected* with the number after its name here.
 
 The reasons:
@@ -59,9 +59,10 @@ The reasons:
 - *buffer size*: how large a buffer is, or where it is. It is large enough either way, and only what
   was written to it is used.
 - *begin marker*: when opening the file doesn't read the marker, the first read does.
+- *headers*: the blank line after a PEM block's headers ends them. So does the base64 after it, which
+  has no colon either.
 - *two checks*: either is enough. Without both, a test fails.
 - *no prefix*: an empty text stands for that, and so would any other that is no prefix of age's.
-- *in a filter*: it runs inside a `when`, where an exception counts as `false`.
 - *race*: it matters only when another thread disposes the key at the same moment.
 - *slower*: the same work is done again, with the same result.
 - *which error*: the file is refused either way, in other words or after reading more of it.
@@ -262,16 +263,23 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *buffer size*: `return;` removed
 - *buffer size*: `_peeked.Length * 2` → `_peeked.Length / 2`
 
-**`Ssh/Keys/SshKeyParser.cs`** (27)
+**`Ssh/Keys/PemBlock.cs`** (6)
+
+- *buffer size*: `text.Length / 4` → `text.Length * 4`
+- *secret*: `ZeroMemory(buffer);` removed
+- *headers*: `lineFeed < 0` → `lineFeed <= 0`
+- *not used*: `lineFeed < 0 ? …` → `false ? …`
+- *not used*: `lineFeed < 0` → `lineFeed <= 0`
+- *empty*: `lineFeed >= 0` → `lineFeed > 0`
+
+**`Ssh/Keys/SshKeyParser.cs`** (19)
 
 - *cannot happen*: `candidate.IndexOfAny(FieldSeparators) < 0` → `candidate.IndexOfAny(FieldSeparators) <= 0`
 - *two checks*: `i == line.Length ? …` → `false ? …`
 - *cannot happen*: `keyEnd < 0` → `keyEnd <= 0`
-- *which error*: `openSshFormat: false` → `openSshFormat: true`
-- *which error*: `algorithm.FirstOrDefault()` → `algorithm.First()`
+- *secret*: `ZeroMemory(bytes);` removed
 - *which error*: `wireBytes.Length < 4` → `wireBytes.Length <= 4` (twice)
 - *which error*: `BinaryPrimitives.ReadUInt32BigEndian(wireBytes) > (uint)wireBytes.Length - 4` → `BinaryPrimitives.ReadUInt32BigEndian(wireBytes) >= (uint)wireBytes.Length - 4`
-- *cannot happen*: `"failed to read PEM object"` → `""`
 - *cannot happen*: `"invalid SSH private key"` → `""` (twice)
 - *cannot happen*: `"invalid ssh-rsa private key"` → `""`
 - *two checks*: `d.SignValue <= 0` → `d.SignValue < 0`
@@ -283,9 +291,3 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *empty*: `section.Length >= 8` → `section.Length > 8`
 - *which error*: `rest.Length < 4` → `rest.Length <= 4`
 - *two checks*: `rest.Length < 4` → `rest.Length <= 4`
-- *in a filter*: `key is null ? …` → `false ? …`
-- *in a filter*: `ex is ArgumentException or InvalidOperationException or IOException or InvalidCastException or Asn1Exception` → `ex is not ArgumentException or InvalidOperationException or IOException or InvalidCastException or Asn1Exception`
-- *in a filter*: `ArgumentException or InvalidOperationException or IOException` → `ArgumentException or InvalidOperationException and IOException`
-- *in a filter*: `ArgumentException or InvalidOperationException or IOException or InvalidCastException` → `ArgumentException or InvalidOperationException or IOException and InvalidCastException`
-- *in a filter*: `ArgumentException or InvalidOperationException or IOException or InvalidCastException or Asn1Exception` → `ArgumentException or InvalidOperationException or IOException or InvalidCastException and Asn1Exception`
-- *in a filter*: `{ return null; }` → `{}`

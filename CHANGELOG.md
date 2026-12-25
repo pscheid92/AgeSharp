@@ -172,8 +172,7 @@ Compared with preview.7, for the parts of the API that carried over.
   numbers are checked, which took seconds for a large DSA key.
 - An SSH private key of a type age does not read is refused before its numbers are checked, which
   took ten seconds for a DSA key of 8 kB. An OpenSSH file with an `ssh-ed25519` or `ssh-rsa` key next
-  to a DSA public key took as long, and is now read at once: only the private key counts. A PEM label
-  with other spacing inside it, such as `RSA  PRIVATE KEY`, is no longer read.
+  to a DSA public key took as long, and is now read at once: only the private key counts.
 - An indented armor begin line, and non-ASCII in a Bech32 key, are refused.
 - Whitespace around armor is what Unicode calls whitespace, in UTF-8: a line of vertical tabs,
   form feeds or no-break spaces before it or after it no longer has the file refused.
@@ -184,13 +183,14 @@ Compared with preview.7, for the parts of the API that carried over.
 - An SSH RSA identity under 2048 bits has a `Recipient` (the property threw
   `ArgumentException`); encrypting to it is an `AgeException`. A passphrase-protected one
   now parses and decrypts; it was refused when read.
-- SSH private keys that OpenSSH and go-age refuse are refused when parsed, with a
-  `FormatException`:
+- SSH private keys that go-age refuses are refused when parsed, with a `FormatException`:
   - PKCS#1 DER under the `OPENSSH PRIVATE KEY` label, which is what BouncyCastle writes
     for RSA.
   - An Ed25519 private key field of other than 64 bytes.
   - In PKCS#1 or PKCS#8, an exponent above 2^31 − 1, or CRT values that do not belong to
-    the key, as Go refuses them since 1.24.
+    the key, as Go refuses them since 1.24; and any encoding but DER.
+  - In PKCS#8, an RSA or Ed25519 key under another algorithm's name, such as RSA-PSS, and an
+    Ed25519 key with parameters.
 
   A passphrase-protected OpenSSH key is decrypted by SSH.NET, which still reads an Ed25519
   field of the wrong length.
@@ -200,9 +200,13 @@ Compared with preview.7, for the parts of the API that carried over.
   `ssh.ParseAuthorizedKey`): blank and `#` comment lines before the key are passed over, a
   line may start with an options field, fields may be separated by tabs, and lines after the
   key are ignored. A key's comment can say anything.
-- An SSH private key's `-----BEGIN` line must start at the beginning of a line, as Go's
-  `pem.Decode` finds it: one after spaces or tabs is refused. Lines before it, such as the
-  public key, are passed over.
+- The key in an SSH private key file is its first whole PEM block, found as Go's `pem.Decode`
+  finds it. Its `-----BEGIN` and `-----END` lines must each stand on a line of their own and name
+  the same label, with only base64 between them. A key that has lost its line breaks, as one in an
+  environment variable may, is refused until it has them again; ssh-keygen refuses it too.
+  Whatever else the file holds is passed over. An indented key before that block was read instead
+  of it, and the file was refused for a broken block before it, or for a second key after a legacy
+  passphrase-protected one.
 
 **Tagged recipients**
 - `age1tag1…` and `age1tagpq1…` recipients write `p256tagv2` and `mlkem768p256tagv2`
