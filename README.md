@@ -507,17 +507,17 @@ passphrase or a touch, is asked only if none of those opens the file.
 
 AgeSharp clears the arrays it owns that hold a secret: keys, file keys, passphrases, shared
 secrets and plaintext buffers, once used or when their owner is disposed. That is less than
-every copy, and it can't be made more in .NET:
+every copy. These remain:
 
-- **Copies inside the libraries AgeSharp uses.** BouncyCastle and SSH.NET keep keys in objects
-  of their own, which can't be cleared from outside: the Ed25519 seed of a parsed SSH key, the
-  numbers of an RSA key (immutable `BigInteger`s, so `SshRsaIdentity.Dispose` has nothing to
-  clear), and the key schedule of the ChaCha20-Poly1305 used where the platform has none (in the
-  browser).
-- **Strings.** A `string` can't be cleared, so secrets are taken as spans and `char[]` where
-  the API allows. A plugin's identity (`AGE-PLUGIN-…`) is a string by the protocol, and what a
-  plugin sends over its pipe, a file key among it, passes through the process's
-  `StreamReader` and is read line by line as strings.
+- **Copies inside the libraries AgeSharp uses.** BouncyCastle, SSH.NET and the platform's own
+  cryptography copy what they work on, and nobody outside can clear those copies. Any of the
+  secrets above can be among them. The numbers of an RSA key are immutable `BigInteger`s, so
+  `SshRsaIdentity.Dispose` has nothing to clear.
+- **Strings.** A `string` can't be cleared, so passphrases and PINs can be given as spans or
+  `char[]`. Keys, though, are parsed from strings, a plugin's identity (`AGE-PLUGIN-…`) stays one,
+  and the passphrase of an SSH key is made into one for SSH.NET. What comes through a plugin's
+  pipe, a file key or a PIN among it, passes through a `StreamReader` and is read line by line as
+  strings.
 - **The runtime.** The garbage collector may move an array before it is cleared and leave the
   old copy behind, and memory may be paged to disk.
 

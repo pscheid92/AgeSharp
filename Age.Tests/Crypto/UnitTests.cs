@@ -255,6 +255,21 @@ public class Bech32Tests
         Assert.Contains("excess padding", ex.Message, StringComparison.Ordinal);
     }
 
+    // It may be a secret key, of another type or in the wrong place.
+    [Fact]
+    public void DataThatItsReaderRefuses_IsCleared()
+    {
+        byte[] refused = [];
+
+        Assert.Throws<FormatException>(() => Bech32.Decode<string>(Bech32.Encode("age", [1, 2, 3]), (_, data) =>
+        {
+            refused = data;
+            throw new FormatException("not one of mine");
+        }));
+
+        Assert.Equal(new byte[3], refused);
+    }
+
     // The encoder these tests respell keys with is the test's own, so it is held to BIP-173's
     // published vector and to the library's encoder before anything is concluded from it.
     [Fact]

@@ -17,12 +17,16 @@ internal static class SshNetKeys
 {
     /// <summary>The key type, public key and private key of what SSH.NET read.</summary>
     /// <param name="key">The key SSH.NET read.</param>
-    /// <param name="openSshFormat">Whether it came from an OpenSSH key file (see <see cref="SshKeyParser.FromRsaNumbers"/>).</param>
+    /// <param name="openSshFormat">
+    /// Whether it came from an OpenSSH key file, whose CRT values are ignored (see
+    /// <see cref="SshKeyParser.FromRsaNumbers"/>).
+    /// </param>
     /// <exception cref="FormatException">It is not a usable ssh-ed25519 or ssh-rsa key.</exception>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) From(Key key, bool openSshFormat) => key switch
     {
         ED25519Key ed25519 => FromEd25519(ed25519),
-        RsaKey rsa => SshKeyParser.FromRsaNumbers(Bc(rsa.Modulus), Bc(rsa.Exponent), Bc(rsa.D), Bc(rsa.P), Bc(rsa.Q), openSshFormat),
+        RsaKey rsa => SshKeyParser.FromRsaNumbers(Bc(rsa.Modulus), Bc(rsa.Exponent), Bc(rsa.D), Bc(rsa.P), Bc(rsa.Q), openSshFormat,
+            crt: openSshFormat ? null : (Bc(rsa.DP), Bc(rsa.DQ), Bc(rsa.InverseQ))),
         _ => throw SshKeyParser.UnsupportedKeyType(),
     };
 
@@ -33,15 +37,20 @@ internal static class SshNetKeys
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey)? ReadUnprotectedOpenSsh(byte[] blob)
     {
         PrivateKeyFile file;
+        var pem = Encoding.ASCII.GetBytes(OpenSshPem(blob));
 
         try
         {
-            file = new PrivateKeyFile(new MemoryStream(Encoding.ASCII.GetBytes(OpenSshPem(blob))));
+            file = new PrivateKeyFile(new MemoryStream(pem));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Untrusted input, reported with whatever SSH.NET hit; the caller has its own error.
             return null;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pem);
         }
 
         using (file)
@@ -76,6 +85,11 @@ internal static class SshNetKeys
     }
 
     // Two's complement both ways, so a negative number in the file stays negative and is refused.
-    private static BcBigInteger Bc(System.Numerics.BigInteger value) =>
-        new(value.ToByteArray(isUnsigned: false, isBigEndian: true));
+    private static BcBigInteger Bc(System.Numerics.BigInteger value)
+    {
+        var bytes = value.ToByteArray(isUnsigned: false, isBigEndian: true);
+        var number = new BcBigInteger(bytes);
+        CryptographicOperations.ZeroMemory(bytes);
+        return number;
+    }
 }

@@ -212,6 +212,25 @@ public class AgePluginTests
         Assert.Contains("unsupported plugin name", Assert.IsType<AgePluginException>(wrapped.ClientFailure).Message);
     }
 
+    // It may be a secret key all the same.
+    [Fact]
+    public void AnIdentityThePluginRefuses_IsReportedAsItsError_AndItsDataCleared()
+    {
+        byte[] refused = [];
+        var plugin = new AgePlugin("frood");
+        plugin.HandleIdentity(data =>
+        {
+            refused = data;
+            throw new FormatException("not a frood key");
+        });
+
+        var unwrapped = Unwrap(plugin, PluginIdentity.Parse(plugin.EncodeIdentity([1, 2, 3])), [new Stanza("frood", [], [1])]);
+
+        Assert.Equal(3, unwrapped.ExitCode);
+        Assert.Contains("not a frood key", Assert.IsType<AgePluginException>(unwrapped.ClientFailure).Message);
+        Assert.Equal(new byte[3], refused);
+    }
+
     [Fact]
     public void AWrapThatFails_IsReportedAsTheRecipientsError()
     {

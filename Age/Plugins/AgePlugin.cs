@@ -691,10 +691,11 @@ public sealed class AgePlugin
     {
         value = null!;
         code = 3;
+        byte[] data = [];
 
         try
         {
-            var (name, data) = decode(encoded);
+            (var name, data) = decode(encoded);
 
             if (name != Name)
                 throw new FormatException($"unsupported plugin name: \"{name}\"");
@@ -709,6 +710,8 @@ public sealed class AgePlugin
         }
         catch (Exception ex)
         {
+            // Nothing was made of the key, and it may be a secret one.
+            CryptographicOperations.ZeroMemory(data);
             code = KeyError(kind, index, ex.Message);
             return false;
         }

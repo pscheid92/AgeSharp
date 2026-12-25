@@ -30,35 +30,33 @@ internal static class PluginKeys
         }
     }
 
-    private static (string Name, byte[] Data) DecodeRecipient(string recipient)
-    {
-        // Decoding folds the case, so the prefix is looked for in lowercase and the case of the
-        // string as written is checked on its own.
-        var (hrp, data) = Bech32.Decode(recipient);
+    // Decoding folds the case, so the prefix is looked for in lowercase and the case of the string as
+    // written is checked on its own.
+    private static (string Name, byte[] Data) DecodeRecipient(string recipient) =>
+        Bech32.Decode(recipient, (hrp, data) =>
+        {
+            if (!hrp.StartsWith(RecipientPrefix, StringComparison.Ordinal) || hrp.Length == RecipientPrefix.Length)
+                throw new FormatException($"invalid recipient encoding {UntrustedText.Quote(recipient)}");
 
-        if (!hrp.StartsWith(RecipientPrefix, StringComparison.Ordinal) || hrp.Length == RecipientPrefix.Length)
-            throw new FormatException($"invalid recipient encoding {UntrustedText.Quote(recipient)}");
+            if (!recipient.Equals(recipient.ToLowerInvariant(), StringComparison.Ordinal))
+                throw new FormatException("a plugin recipient must be lowercase");
 
-        if (!recipient.Equals(recipient.ToLowerInvariant(), StringComparison.Ordinal))
-            throw new FormatException("a plugin recipient must be lowercase");
-
-        // The name becomes the name of a program to run, so it is held to the characters one may have.
-        return (PluginNameValidator.Validate(hrp[RecipientPrefix.Length..]), data);
-    }
+            // The name becomes the name of a program to run, so it is held to the characters one may have.
+            return (PluginNameValidator.Validate(hrp[RecipientPrefix.Length..]), data);
+        });
 
     /// <summary>The plugin an identity names, and the data it carries, which may be a secret.</summary>
     /// <remarks>Errors do not repeat the string: it may be key material.</remarks>
     /// <exception cref="FormatException">The string is not a plugin identity.</exception>
-    public static (string Name, byte[] Data) ParseIdentity(string identity)
-    {
-        var (hrp, data) = Bech32.Decode(identity);
+    public static (string Name, byte[] Data) ParseIdentity(string identity) =>
+        Bech32.Decode(identity, (hrp, data) =>
+        {
+            if (!hrp.StartsWith(IdentityPrefix, StringComparison.Ordinal) || !hrp.EndsWith('-') || hrp.Length <= IdentityPrefix.Length + 1)
+                throw new FormatException("invalid identity encoding");
 
-        if (!hrp.StartsWith(IdentityPrefix, StringComparison.Ordinal) || !hrp.EndsWith('-') || hrp.Length <= IdentityPrefix.Length + 1)
-            throw new FormatException("invalid identity encoding");
+            if (!identity.Equals(identity.ToUpperInvariant(), StringComparison.Ordinal))
+                throw new FormatException("a plugin identity must be uppercase");
 
-        if (!identity.Equals(identity.ToUpperInvariant(), StringComparison.Ordinal))
-            throw new FormatException("a plugin identity must be uppercase");
-
-        return (PluginNameValidator.Validate(hrp[IdentityPrefix.Length..^1]), data);
-    }
+            return (PluginNameValidator.Validate(hrp[IdentityPrefix.Length..^1]), data);
+        });
 }

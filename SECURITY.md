@@ -66,8 +66,10 @@ Types that hold secrets clear them when disposed: identities, `Passphrase` (whic
 UTF-8 copy of the passphrase), `FileKey`, `FileKeyIdentity`, `EncryptedIdentityFile` and the
 `Identities` sets that parsed their keys. Callbacks that hand over a secret (`IPluginCallbacks.
 RequestSecret`, `EncryptedIdentityFile`'s passphrase) return a `char[]`, which is cleared once
-used. Plaintext passes only through buffers the library clears. A `string` cannot be cleared
-by anyone, so where a secret is held for long, pass characters you can clear yourself. Messages
-never quote a key: a line that fails to parse as one is named by its number, and a no-match
+used. The library clears its plaintext buffers too. A `string` cannot be cleared by anyone, so
+where a secret is held for long, pass characters you can clear yourself. Some copies are out of the
+library's reach: the README lists them under
+[Secrets in memory](https://github.com/pscheid92/AgeSharp/blob/main/README.md#secrets-in-memory).
+Messages never quote a key: a line that fails to parse as one is named by its number, and a no-match
 names identities by type and public recipient only.
 

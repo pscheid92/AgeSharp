@@ -146,8 +146,9 @@ internal static class XWing
         var seedPq = new byte[MlKemSeedSize];
         shake.Output(seedPq, 0, MlKemSeedSize);
 
+        // OutputFinal, because it also clears the hash's state, from which the seed can be computed.
         var seedT = new byte[X25519KeySize];
-        shake.Output(seedT, 0, X25519KeySize);
+        shake.OutputFinal(seedT, 0, X25519KeySize);
 
         // seedPq and seedT are handed back so callers can clear them once they are done.
         var mlKemPrivate = MLKemPrivateKeyParameters.FromSeed(MLKemParameters.ml_kem_768, seedPq);
