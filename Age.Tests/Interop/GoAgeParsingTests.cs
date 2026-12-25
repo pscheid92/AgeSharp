@@ -163,11 +163,40 @@ public class GoAgeParsingTests
         yield return ("ecdsa private key", ecdsa.ExportECPrivateKeyPem());
         yield return ("ecdsa private key in pkcs#8", ecdsa.ExportPkcs8PrivateKeyPem());
 
+        // Every format, in every shape that pem.Decode has a say in.
+        (string Name, string File)[] files =
+            [("openssh", keys["ssh-ed25519-private"]), ("protected openssh", keys["ssh-ed25519-protected"]), ("pkcs#1", RsaPkcs1), ("pkcs#8", RsaPkcs8)];
+
+        foreach (var (name, file) in files)
+            foreach (var (shape, apply) in PemShapes)
+                yield return ($"{name} private key, {shape}", apply(file));
+
         yield return ("ssh-rsa private key in pkcs#1", RsaPkcs1);
         yield return ("ssh-rsa private key in pkcs#1, two spaces in its label", RsaPkcs1.Replace("RSA PRIVATE", "RSA  PRIVATE"));
+
+        // The version is the first number: after the sequence's tag and length, four bytes, and its own, two.
+        var version1 = Convert.FromBase64String(RsaPkcs1[PemEncoding.Find(RsaPkcs1).Base64Data]);
+        version1[6] = 1;
+        yield return (Pkcs1Version1, PemEncoding.WriteString("RSA PRIVATE KEY", version1));
     }
 
+    private static readonly (string Name, Func<string, string> Shape)[] PemShapes =
+    [
+        ("space before the dashes of its label", k => k.Replace("KEY-----", "KEY -----")),
+        ("indented end line", k => k.Replace("\n-----END", "\n -----END")),
+        ("on one line", k => k.Replace('\n', ' ')),
+        ("form feed in its base64", k => k.Insert(k.IndexOf('\n') + 9, "\f")),
+        ("begin line twice", k => k[..(k.IndexOf('\n') + 1)] + k),
+        ("broken block before it", k => "-----BEGIN PRIVATE KEY-----\n****\n-----END PRIVATE KEY-----\n" + k),
+        ("another key after it", k => k + SshKeys.Ed25519Pem()),
+        ("another format named before it", k => "BEGIN OPENSSH PRIVATE KEY\n" + k),
+        ("header", k => k.Insert(k.IndexOf('\n') + 1, "Comment: x\n\n")),
+        ("header that says it is encrypted", k => k.Insert(k.IndexOf('\n') + 1, "Proc-Type: 4,ENCRYPTED\n\n")),
+    ];
+
+    private const string Pkcs1Version1 = "ssh-rsa private key in pkcs#1, version 1";
     private static readonly string RsaPkcs1 = SshKeys.RsaPem();
+    private static readonly string RsaPkcs8 = SshKeys.RsaPkcs8Pem();
 
     // The OpenSSH private key file of this type with another public key, and its own private section or another.
     private static string OpenSshFile(Dictionary<string, string> keys, string type, byte[] publicKey, byte[]? privateSection = null)
@@ -308,8 +337,12 @@ public class GoAgeParsingTests
     /// </summary>
     private static readonly Dictionary<(string Parser, string Input), (Kind Kind, string Reason)> KnownDifferences = new()
     {
-    
+        [("SshIdentity.Parse(pem)", Pkcs1Version1)] = (Kind.Deliberate, MoreThanTwoPrimes),
+        [("SshIdentity.Parse(pem, passphrase)", Pkcs1Version1)] = (Kind.Deliberate, MoreThanTwoPrimes),
     };
+
+    private const string MoreThanTwoPrimes =
+        "version 1 is for RSA keys of more than two primes, which AgeSharp does not read; Go reads a key of two primes with either version";
 
     [SkippableFact]
     public void EveryParser_AcceptsWhatGoAgeAccepts()

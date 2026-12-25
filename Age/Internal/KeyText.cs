@@ -99,7 +99,7 @@ internal static class KeyText
     public static void RefuseAPublicKey(string pemText)
     {
         // A key file may start with other lines, which go-age passes over to its PEM block.
-        if (SshKeyParser.HasPemBlock(pemText))
+        if (PemBlock.HasBeginLine(pemText))
             return;
 
         var why = APublicKey(pemText);

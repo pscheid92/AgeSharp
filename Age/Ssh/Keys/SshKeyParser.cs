@@ -1,18 +1,13 @@
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
+using System.Formats.Asn1;
 using System.Security.Cryptography;
 using AgeSharp.Crypto.Encodings;
 using AgeSharp.Internal;
-using Org.BouncyCastle.Asn1;
-using Org.BouncyCastle.Asn1.EdEC;
-using Org.BouncyCastle.Asn1.Gnu;
-using Org.BouncyCastle.Asn1.Pkcs;
-using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Utilities;
 using Org.BouncyCastle.Math;
-using Org.BouncyCastle.OpenSsl;
 using Org.BouncyCastle.Utilities;
 
 namespace AgeSharp.Ssh.Keys;
@@ -195,20 +190,9 @@ internal static class SshKeyParser
         return (keyType, wireBytes, publicKey);
     }
 
-    /// <summary>
-    /// Whether the text has a PEM block where Go's <c>pem.Decode</c>, which go-age reads key
-    /// files with, looks for one: a <c>-----BEGIN</c> line at the start of the text or of a
-    /// line. Lines before it are passed over; a <c>-----BEGIN</c> after spaces is no block.
-    /// </summary>
-    public static bool HasPemBlock(string text) =>
-        text.StartsWith("-----BEGIN", StringComparison.Ordinal) || text.Contains("\n-----BEGIN", StringComparison.Ordinal);
-
-    /// <exception cref="FormatException">The text has no PEM block (see <see cref="HasPemBlock"/>).</exception>
-    public static void RequirePemBlock(string pemText)
-    {
-        if (!HasPemBlock(pemText))
-            throw new FormatException("no PEM block: a key file's -----BEGIN line must start at the beginning of a line");
-    }
+    private const string OpenSshLabel = "OPENSSH PRIVATE KEY";
+    private const string Pkcs8Label = "PRIVATE KEY";
+    private const string Pkcs1Label = "RSA PRIVATE KEY";
 
     /// <summary>
     /// Parses an SSH private key from PEM text.
@@ -217,96 +201,116 @@ internal static class SshKeyParser
     /// </summary>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) ParsePrivateKey(string pemText)
     {
-        RequirePemBlock(pemText);
-
-        if (pemText.Contains("BEGIN OPENSSH PRIVATE KEY"))
-        {
-            var blob = ReadOpenSshBlob(pemText);
-
-            if (ProtectedOpenSshKey.IsProtected(blob))
-                throw PassphraseProtected();
-
-            return ParseOpenSshBlob(blob);
-        }
-
-        object? obj;
+        using var pem = PemBlock.Read(pemText);
 
         try
         {
-            obj = FromBouncyCastle(() => ReadPemKey(pemText), "invalid PEM private key");
+            return pem.Label switch
+            {
+                OpenSshLabel or Pkcs8Label or Pkcs1Label when pem.HasLegacyEncryption => throw LegacyPassphraseProtected(),
+                OpenSshLabel when ProtectedOpenSshKey.IsProtected(pem.Content) => throw PassphraseProtected(),
+                OpenSshLabel => ParseOpenSshBlob(pem.Content),
+                Pkcs8Label => ReadPkcs8(pem.Content),
+                Pkcs1Label => ReadPkcs1(pem.Content),
+                "ENCRYPTED PRIVATE KEY" => throw EncryptedPkcs8(),
+                var label when label.EndsWith("PRIVATE KEY", StringComparison.Ordinal) => throw UnsupportedKeyType(),
+                _ => throw new FormatException("PEM does not contain a private key"),
+            };
         }
-        catch (FormatException ex) when (ex.InnerException is Org.BouncyCastle.OpenSsl.PasswordException)
+        catch (AsnContentException ex)
         {
-            // PKCS#1 with Proc-Type: 4,ENCRYPTED.
-            throw LegacyPassphraseProtected();
+            throw new FormatException($"invalid PEM private key: not a {(pem.Label == Pkcs8Label ? "PKCS#8" : "PKCS#1")} key in DER", ex);
         }
-        catch (FormatException) when (RsaNumbersInPem(pemText) is { } numbers)
-        {
-            // As for a public key: BouncyCastle refuses an even exponent in PKCS#1 in words of its own.
-            CheckRsaPublicNumbers(numbers.N, numbers.E, openSshFormat: false);
-            throw;
-        }
-
-        return Describe(openSshFormat: false, privateKey: obj switch
-        {
-            AsymmetricCipherKeyPair kp => kp.Private,
-            AsymmetricKeyParameter akp => akp,
-            _ => throw new FormatException("PEM does not contain a private key")
-        });
     }
 
-    // What BouncyCastle reads from the PEM block that RequirePemBlock found, or null when that is no
-    // private key. BouncyCastle also reads types that age does not, and checks their numbers as it does:
-    // ten seconds for a DSA key of 8 kB, public or private, and more for a larger one. An EC key with a
-    // curve of its own takes long too. So the type comes first, from the label and in PKCS#8 from the
-    // algorithm, as in go-age.
-    private static object? ReadPemKey(string pemText)
+    // The algorithms of the PKCS#8 keys that go-age reads.
+    private const string RsaEncryption = "1.2.840.113549.1.1.1";
+    private const string Ed25519 = "1.3.101.112";
+
+    // PKCS#8, as x509's ParsePKCS8PrivateKey reads it for go-age: a version, which may be any, the
+    // algorithm with its parameters, and the key. What follows the key is not looked at.
+    private static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) ReadPkcs8(ReadOnlyMemory<byte> pkcs8)
     {
-        var pem = new PemReader(new StringReader(pemText)).ReadPemObject();
+        var info = new AsnReader(pkcs8, AsnEncodingRules.DER).ReadSequence();
+        ReadVersion(info);
 
-        return pem.Type switch
+        var identifier = info.ReadSequence();
+        var algorithm = identifier.ReadObjectIdentifier();
+        var parameters = identifier.HasData ? identifier.ReadEncodedValue() : default;
+        var key = ReadOctets(info);
+
+        switch (algorithm)
         {
-            "ENCRYPTED PRIVATE KEY" => throw EncryptedPkcs8(),
-            "PRIVATE KEY" when NamesAnotherAlgorithm(pem.Content) => throw UnsupportedKeyType(),
-            "PRIVATE KEY" or "RSA PRIVATE KEY" => new PemReader(new StringReader(pemText)).ReadObject(),
-            { } label when label.EndsWith("PRIVATE KEY", StringComparison.Ordinal) => throw UnsupportedKeyType(),
-            _ => null,
-        };
+            case RsaEncryption:
+                return ReadPkcs1(key);
+
+            case Ed25519 when !parameters.IsEmpty:
+                throw new FormatException("invalid PEM private key: an Ed25519 key in PKCS#8 has no parameters");
+
+            case Ed25519:
+                var seed = ReadOctets(new AsnReader(key, AsnEncodingRules.DER));
+                return seed.Length == Ed25519PrivateKeyParameters.KeySize
+                    ? Describe(new Ed25519PrivateKeyParameters(seed.Span))
+                    : throw new FormatException($"invalid PEM private key: an Ed25519 key of {seed.Length} bytes, not {Ed25519PrivateKeyParameters.KeySize}");
+
+            default:
+                throw UnsupportedKeyType();
+        }
     }
 
-    // The algorithms in PKCS#8 that BouncyCastle reads an RSA or an Ed25519 key for. go-age reads only
-    // the first of each.
-    private static readonly HashSet<DerObjectIdentifier> Pkcs8Algorithms =
-    [
-        PkcsObjectIdentifiers.RsaEncryption, PkcsObjectIdentifiers.IdRsassaPss, PkcsObjectIdentifiers.IdRsaesOaep, X509ObjectIdentifiers.IdEARsa,
-        EdECObjectIdentifiers.id_Ed25519, GnuObjectIdentifiers.Ed25519,
-    ];
+    // PKCS#1: a version and eight numbers, with nothing after them. x509's ParsePKCS1PrivateKey, which
+    // reads it for go-age, is laxer about these: it can do without the last three numbers, and also
+    // reads keys of more than two primes, which are version 1.
+    private static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) ReadPkcs1(ReadOnlyMemory<byte> pkcs1)
+    {
+        var file = new AsnReader(pkcs1, AsnEncodingRules.DER);
+        var key = file.ReadSequence();
+        file.ThrowIfNotEmpty();
 
-    // PKCS#8: a version, the algorithm with its parameters, the key. What names no algorithm is
-    // BouncyCastle's to refuse.
-    private static bool NamesAnotherAlgorithm(byte[] pkcs8) =>
-        Asn1Object.FromByteArray(pkcs8) is Asn1Sequence key
-        && key.ElementAtOrDefault(1) is Asn1Sequence algorithm
-        && algorithm.FirstOrDefault() is DerObjectIdentifier name
-        && !Pkcs8Algorithms.Contains(name);
+        if (ReadVersion(key) != 0)
+            throw new FormatException("invalid PEM private key: not an RSA key of two primes");
+
+        var (n, e, d, p, q) = (ReadNumber(key), ReadNumber(key), ReadNumber(key), ReadNumber(key), ReadNumber(key));
+        var crt = (ReadNumber(key), ReadNumber(key), ReadNumber(key));
+        key.ThrowIfNotEmpty();
+
+        return FromRsaNumbers(n, e, d, p, q, openSshFormat: false, crt);
+    }
+
+    private static long ReadVersion(AsnReader reader) =>
+        reader.TryReadInt64(out var version) ? version : throw new AsnContentException();
+
+    // Two's complement in the file as in BigInteger, so a negative number stays negative and is refused.
+    private static BigInteger ReadNumber(AsnReader reader)
+    {
+        var bytes = reader.ReadIntegerBytes().ToArray();
+        var number = new BigInteger(bytes);
+        CryptographicOperations.ZeroMemory(bytes);
+        return number;
+    }
+
+    // Without a copy, as in DER an octet string is in one piece: AsnReader throws if it is not.
+    private static ReadOnlyMemory<byte> ReadOctets(AsnReader reader)
+    {
+        _ = reader.TryReadPrimitiveOctetString(out var octets);
+        return octets;
+    }
 
     /// <summary>
     /// The passphrase-protected OpenSSH key in <paramref name="pemText"/>, or null when the text
     /// is anything else — which <see cref="ParsePrivateKey"/> then reads or refuses.
     /// </summary>
-    /// <exception cref="FormatException">The key is in OpenSSH format and malformed.</exception>
+    /// <exception cref="FormatException">The text has no PEM block, or the key in it is in OpenSSH format and malformed.</exception>
     public static ProtectedOpenSshKey? ParseProtectedKey(string pemText)
     {
-        RequirePemBlock(pemText);
+        using var pem = PemBlock.Read(pemText);
 
         // Only OpenSSH's own format stores its public key in the clear. The legacy PEM
         // encryption does not, and is read with the public key from the caller
         // (LegacyPemSshKey); ParsePrivateKey says so.
-        if (!pemText.Contains("BEGIN OPENSSH PRIVATE KEY"))
-            return null;
-
-        var blob = ReadOpenSshBlob(pemText);
-        return ProtectedOpenSshKey.IsProtected(blob) ? ProtectedOpenSshKey.Parse(blob) : null;
+        return pem.Label == OpenSshLabel && !pem.HasLegacyEncryption && ProtectedOpenSshKey.IsProtected(pem.Content)
+            ? ProtectedOpenSshKey.Parse(pem.Content)
+            : null;
     }
 
     /// <summary>Parses an unprotected <c>openssh-key-v1</c> blob.</summary>
@@ -342,7 +346,7 @@ internal static class SshKeyParser
             throw;
         }
 
-        return Describe(privateKey, openSshFormat: true);
+        return Describe(privateKey);
     }
 
     // The type named inside a key's wire bytes, or null when they do not start with one.
@@ -364,14 +368,6 @@ internal static class SshKeyParser
         return name.SequenceEqual("ssh-ed25519"u8) ? "ssh-ed25519"
             : name.SequenceEqual("ssh-rsa"u8) ? "ssh-rsa"
             : throw UnsupportedKeyType();
-    }
-
-    private static byte[] ReadOpenSshBlob(string pemText)
-    {
-        var pemObject = FromBouncyCastle(() => new PemReader(new StringReader(pemText)).ReadPemObject(), "invalid PEM")
-                        ?? throw new FormatException("failed to read PEM object");
-
-        return pemObject.Content;
     }
 
     // Go's limits for RSA keys (x/crypto ssh/keys.go, parseRSA and the private-key parser): the
@@ -402,13 +398,14 @@ internal static class SshKeyParser
     }
 
     /// <summary>
-    /// An RSA key from its numbers, held to the same checks as one read from a file — an
-    /// OpenSSH key file or not, as <c>openSshFormat</c> says (see <see cref="Describe"/>).
+    /// An RSA key from its numbers, once they have passed the checks that go-age makes.
     /// </summary>
     /// <remarks>
-    /// <c>crt</c> is the CRT values the file states (d mod p−1, d mod q−1, q⁻¹ mod p), for a
-    /// PKCS#1 or PKCS#8 key: there they must be right. An OpenSSH key file states one of them,
-    /// which is ignored.
+    /// <c>openSshFormat</c> is whether they are from an OpenSSH key file rather than a PKCS#1 or
+    /// PKCS#8 one, which decides how large the public exponent may be (see
+    /// <see cref="CheckRsaPublicNumbers"/>). <c>crt</c> is the CRT values the file states (d mod
+    /// p−1, d mod q−1, q⁻¹ mod p), for a PKCS#1 or PKCS#8 key: there they must be right. An
+    /// OpenSSH key file states one of them, which is ignored.
     /// </remarks>
     /// <exception cref="FormatException">The numbers do not make an RSA key.</exception>
     public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) FromRsaNumbers(
@@ -416,13 +413,9 @@ internal static class SshKeyParser
         (BigInteger DP, BigInteger DQ, BigInteger QInv)? crt = null) =>
         DescribeRsa(FromBouncyCastle(() => Sound(n, e, d, p, q, openSshFormat, crt), "invalid ssh-rsa private key"));
 
-    /// <summary>The key type and public key of a parsed private key.</summary>
-    /// <param name="privateKey">The private key, as BouncyCastle parsed it.</param>
-    /// <param name="openSshFormat">
-    /// Whether the key came from an OpenSSH key file rather than a PKCS#1 or PKCS#8 one, which
-    /// decides how large an RSA public exponent may be (see <see cref="CheckRsaPublicNumbers"/>).
-    /// </param>
-    public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) Describe(AsymmetricKeyParameter privateKey, bool openSshFormat)
+    /// <summary>The key type and public key of an Ed25519 key, or of an RSA key from an OpenSSH key file.</summary>
+    /// <param name="privateKey">The private key, as one of BouncyCastle's types.</param>
+    public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey) Describe(AsymmetricKeyParameter privateKey)
     {
         switch (privateKey)
         {
@@ -430,10 +423,7 @@ internal static class SshKeyParser
                 var publicKey = ed25519Private.GeneratePublicKey();
                 return ("ssh-ed25519", FromBouncyCastle(() => OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), "invalid SSH private key"), privateKey);
             case RsaPrivateCrtKeyParameters rsaPrivate:
-                // BouncyCastle hands on the CRT values of a PKCS#1 or PKCS#8 key as the file
-                // states them, and computes those of an OpenSSH key, which states only one.
-                (BigInteger, BigInteger, BigInteger)? crt = openSshFormat ? null : (rsaPrivate.DP, rsaPrivate.DQ, rsaPrivate.QInv);
-                return DescribeRsa(FromBouncyCastle(() => Sound(rsaPrivate.Modulus, rsaPrivate.PublicExponent, rsaPrivate.Exponent, rsaPrivate.P, rsaPrivate.Q, openSshFormat, crt), "invalid ssh-rsa private key"));
+                return FromRsaNumbers(rsaPrivate.Modulus, rsaPrivate.PublicExponent, rsaPrivate.Exponent, rsaPrivate.P, rsaPrivate.Q, openSshFormat: true);
             default:
                 throw UnsupportedKeyType();
         }
@@ -610,31 +600,6 @@ internal static class SshKeyParser
         return true;
     }
 
-    // The public numbers of an unencrypted PKCS#1 RSA private key, or null when the PEM is
-    // anything else or cannot be read that far. (BouncyCastle reads PKCS#8 without refusing
-    // the exponent, so AgeSharp's own checks see it.)
-    private static (BigInteger N, BigInteger E)? RsaNumbersInPem(string pemText)
-    {
-        try
-        {
-            var pem = new PemReader(new StringReader(pemText)).ReadPemObject();
-
-            var key = pem switch
-            {
-                { Headers.Count: > 0 } => null,
-                { Type: "RSA PRIVATE KEY" } => RsaPrivateKeyStructure.GetInstance(pem.Content),
-                _ => null,
-            };
-
-            return key is null ? null : (key.Modulus, key.PublicExponent);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException
-                                       or InvalidCastException or Asn1Exception)
-        {
-            return null;
-        }
-    }
-
     /// <summary>
     /// Runs a BouncyCastle parse over untrusted input and reports its failures as
     /// <see cref="FormatException"/>. BouncyCastle signals malformed keys with whatever its
@@ -663,8 +628,8 @@ internal static class SshKeyParser
                                        or IndexOutOfRangeException or InvalidCastException
                                        or ArithmeticException)
         {
-            // BouncyCastle names what it could not read (a curve, a key type, a PEM label), which is
-            // the file's own text.
+            // BouncyCastle names what it could not read (a curve, a key type), which is the file's
+            // own text.
             throw new FormatException($"{what}: {UntrustedText.Escape(ex.Message, 200)}", ex);
         }
     }

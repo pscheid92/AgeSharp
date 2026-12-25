@@ -1,5 +1,10 @@
+using System.Security.Cryptography;
 using AgeSharp;
+using Org.BouncyCastle.Asn1;
+using Org.BouncyCastle.Asn1.EdEC;
+using Org.BouncyCastle.Asn1.Gnu;
 using Org.BouncyCastle.Asn1.Pkcs;
+using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto.Parameters;
 using Xunit;
 using BigInteger = Org.BouncyCastle.Math.BigInteger;
@@ -7,9 +12,8 @@ using BigInteger = Org.BouncyCastle.Math.BigInteger;
 namespace Age.Tests.Ssh;
 
 /// <summary>
-/// SSH private keys that OpenSSH and go-age refuse are refused here too. BouncyCastle and SSH.NET,
-/// which read the keys for AgeSharp, let each of these through; the review of 2026-11-30 found
-/// them (S9).
+/// SSH private keys that go-age refuses are refused here too, though BouncyCastle or SSH.NET reads
+/// most of them; the review of 2026-11-30 found the first (S9).
 /// </summary>
 /// <remarks>
 /// Each case is checked twice: AgeSharp refuses the key, and so does go-age, when the <c>age</c>
@@ -21,6 +25,9 @@ public class SshKeysGoAgeRefusesTests
     private const string WrongCrtValues = "invalid ssh-rsa private key: its CRT values do not belong to it";
     private const string PrimeTooLarge = "invalid ssh-rsa private key: prime too large";
     private const string PartsOfDifferentKeys = "invalid ssh-rsa private key: its parts do not belong together";
+    private const string AnotherType = "unsupported SSH key type: only ssh-ed25519 and ssh-rsa keys work with age";
+    internal const string NoPemBlock =
+        "invalid PEM: a key file's -----BEGIN and -----END lines must each stand on a line of their own and name the same label, with only base64 between them";
 
     // By name, so that a test keeps its name from run to run: the keys are new each time.
     private static readonly Dictionary<string, (string Key, string Error)> Keys = NewKeysGoAgeRefuses();
@@ -62,7 +69,50 @@ public class SshKeysGoAgeRefusesTests
             ["PKCS#1 with a second prime of 1"] = (Pkcs1Pem(WithAPrimeOf1(first: false)), PartsOfDifferentKeys),
 
             // ParsePKCS8PrivateKey reads the PKCS#1 inside with ParsePKCS1PrivateKey.
-            ["PKCS#8 with a wrong d mod p-1"] = (Pkcs8Pem(rsa, dp: rsa.DP.Subtract(BigInteger.Two)), WrongCrtValues),
+            ["PKCS#8 with a wrong d mod p-1"] = (Pkcs8Pem(PkcsObjectIdentifiers.RsaEncryption, Pkcs1(rsa, dp: rsa.DP.Subtract(BigInteger.Two))), WrongCrtValues),
+
+            // ParsePKCS8PrivateKey: "unknown algorithm". It knows an RSA and an Ed25519 key by one name each.
+            ["PKCS#8 for RSA-PSS only"] = (Pkcs8Pem(PkcsObjectIdentifiers.IdRsassaPss, Pkcs1(rsa)), AnotherType),
+            ["PKCS#8 for RSA-OAEP only"] = (Pkcs8Pem(PkcsObjectIdentifiers.IdRsaesOaep, Pkcs1(rsa)), AnotherType),
+            ["PKCS#8 with X.509's old name for RSA"] = (Pkcs8Pem(X509ObjectIdentifiers.IdEARsa, Pkcs1(rsa)), AnotherType),
+            ["PKCS#8 with GNU's name for Ed25519"] = (Pkcs8Pem(GnuObjectIdentifiers.Ed25519, Ed25519), AnotherType),
+
+            // "invalid Ed25519 private key parameters": RFC 8410 has none.
+            ["PKCS#8 with parameters for Ed25519"] = (Pkcs8Pem(EdECObjectIdentifiers.id_Ed25519, Ed25519, DerNull.Instance),
+                "invalid PEM private key: an Ed25519 key in PKCS#8 has no parameters"),
+
+            // "invalid Ed25519 private key length: 31", "integer too large" and "trailing data".
+            ["PKCS#8 with 31 bytes for Ed25519"] = (Pkcs8Pem(EdECObjectIdentifiers.id_Ed25519, new DerOctetString(new byte[31]).GetEncoded()),
+                "invalid PEM private key: an Ed25519 key of 31 bytes, not 32"),
+            ["PKCS#8 with a version of more than 64 bits"] = (Pem("PRIVATE KEY",
+                new DerSequence(new DerInteger(BigInteger.One.ShiftLeft(64)), new AlgorithmIdentifier(EdECObjectIdentifiers.id_Ed25519), new DerOctetString(Ed25519)).GetEncoded()),
+                "invalid PEM private key: not a PKCS#8 key in DER"),
+            ["PKCS#1 with a byte after it"] = (Pem("RSA PRIVATE KEY", [.. Pkcs1(rsa), 0]), "invalid PEM private key: not a PKCS#1 key in DER"),
+
+            // encoding/asn1: "indefinite length found (not DER)" and "superfluous leading zeros in length".
+            ["PKCS#8 in BER"] = (Pem("PRIVATE KEY", new BerSequence(DerInteger.Zero, new AlgorithmIdentifier(EdECObjectIdentifiers.id_Ed25519), new DerOctetString(Ed25519)).GetEncoded()),
+                "invalid PEM private key: not a PKCS#8 key in DER"),
+            ["PKCS#1 in BER"] = (Pem("RSA PRIVATE KEY", [0x30, 0x83, 0, .. Pkcs1(rsa)[2..]]), "invalid PEM private key: not a PKCS#1 key in DER"),
+
+            // encoding/pem finds no block in these: "ssh: no key found".
+            ["a space before the dashes that end the BEGIN line"] = (Ed25519Pem.Replace(Begin, "-----BEGIN PRIVATE KEY -----"), NoPemBlock),
+            ["no space after BEGIN"] = (Ed25519Pem.Replace(Begin, "-----BEGINPRIVATE KEY-----"), NoPemBlock),
+            ["four dashes at the end of the BEGIN line"] = (Ed25519Pem.Replace(Begin, Begin[..^1]), NoPemBlock),
+            ["base64 on the BEGIN line"] = (Ed25519Pem.Replace($"{Begin}\n", Begin), NoPemBlock),
+            ["a form feed in the base64"] = (Ed25519Pem.Replace($"{Begin}\n", $"{Begin}\n\f"), NoPemBlock),
+            ["a space before the END line"] = (Ed25519Pem.Replace(End, $" {End}"), NoPemBlock),
+            ["a longer label in the END line"] = (Ed25519Pem.Replace(End, "-----END PRIVATE KEYS-----"), NoPemBlock),
+            ["a word after the END line"] = (Ed25519Pem.Replace(End, $"{End} x"), NoPemBlock),
+            ["a key that lost its line breaks"] = (SshKeys.Ed25519Pem().Replace('\n', ' '), NoPemBlock),
+            ["a CR at the end of the file"] = (Ed25519Pem.TrimEnd('\n') + '\r', NoPemBlock),
+
+            // A block with nothing in it is a block, and so the only one read.
+            ["an empty block before the key"] = ($"{Begin}\n{End}\n{Ed25519Pem}", "invalid PEM private key: not a PKCS#8 key in DER"),
+
+            // x/crypto ssh, encryptedBlock: the header alone makes it a protected key, and one without its public key.
+            ["an OpenSSH key with a header that says it is encrypted"] = (SshKeys.Ed25519Pem().Replace("KEY-----\nb3", "KEY-----\nProc-Type: 4,ENCRYPTED\n\nb3"),
+                "the SSH key is passphrase-protected in the legacy PEM format, which does not store its public key; parse it with its .pub file "
+                + "(SshIdentity.Parse(pemText, publicKey, passphrase)), or convert it to the OpenSSH format with ssh-keygen -p"),
         };
     }
 
@@ -103,6 +153,8 @@ public class SshKeysGoAgeRefusesTests
         Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(SshKeys.RsaOpenSshPem(rsa)));
         Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(Pkcs1Pem(rsa)));
         Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(Pkcs1Pem(SshKeys.NewRsaKey(exponent: int.MaxValue))));
+        Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(Pkcs8Pem(PkcsObjectIdentifiers.RsaEncryption, Pkcs1(rsa), DerNull.Instance)));
+        Assert.IsType<SshEd25519Identity>(SshIdentity.Parse(Ed25519Pem));
     }
 
     // An OpenSSH key file states q^-1 mod p and no other CRT value, and Go and OpenSSH ignore
@@ -169,16 +221,19 @@ public class SshKeysGoAgeRefusesTests
             dp ?? key.DP, dq ?? key.DQ, qInv ?? key.QInv).GetEncoded();
 
     private static string Pkcs1Pem(RsaPrivateCrtKeyParameters key, BigInteger? dp = null, BigInteger? dq = null, BigInteger? qInv = null) =>
-        $"-----BEGIN RSA PRIVATE KEY-----\n{Convert.ToBase64String(Pkcs1(key, dp, dq, qInv), Base64FormattingOptions.InsertLineBreaks).Replace("\r\n", "\n")}\n-----END RSA PRIVATE KEY-----\n";
+        Pem("RSA PRIVATE KEY", Pkcs1(key, dp, dq, qInv));
 
-    private static string Pkcs8Pem(RsaPrivateCrtKeyParameters key, BigInteger dp)
-    {
-        var info = new PrivateKeyInfo(
-            new Org.BouncyCastle.Asn1.X509.AlgorithmIdentifier(PkcsObjectIdentifiers.RsaEncryption, Org.BouncyCastle.Asn1.DerNull.Instance),
-            new RsaPrivateKeyStructure(key.Modulus, key.PublicExponent, key.Exponent, key.P, key.Q, dp, key.DQ, key.QInv));
+    private static string Pkcs8Pem(DerObjectIdentifier algorithm, byte[] key, Asn1Encodable? parameters = null) =>
+        Pem("PRIVATE KEY", new DerSequence(DerInteger.Zero, new AlgorithmIdentifier(algorithm, parameters), new DerOctetString(key)).GetEncoded());
 
-        return $"-----BEGIN PRIVATE KEY-----\n{Convert.ToBase64String(info.GetEncoded(), Base64FormattingOptions.InsertLineBreaks).Replace("\r\n", "\n")}\n-----END PRIVATE KEY-----\n";
-    }
+    private static string Pem(string label, byte[] content) => PemEncoding.WriteString(label, content) + "\n";
+
+    private const string Begin = "-----BEGIN PRIVATE KEY-----";
+    private const string End = "-----END PRIVATE KEY-----";
+
+    // What PKCS#8 holds for an Ed25519 key: its seed, as an octet string of its own.
+    private static byte[] Ed25519 => new DerOctetString(new byte[32]).GetEncoded();
+    private static string Ed25519Pem => Pkcs8Pem(EdECObjectIdentifiers.id_Ed25519, Ed25519);
 
     private static byte[] U32(uint v) => [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
     private static byte[] Str(ReadOnlySpan<byte> s) => Concat(U32((uint)s.Length), s.ToArray());
