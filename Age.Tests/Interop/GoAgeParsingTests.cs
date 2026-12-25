@@ -1,3 +1,5 @@
+using System.Formats.Asn1;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AgeSharp;
@@ -135,6 +137,47 @@ public class GoAgeParsingTests
             yield return (name, line);
             yield return ($"{name}, then ssh-ed25519 key", $"{line}\n{good}");
         }
+
+        foreach (var file in PrivateKeyFiles(keys))
+            yield return file;
+    }
+
+    // Private keys of types age does not read, and what go-age goes by for the types it does: the private
+    // key in an OpenSSH file, whatever public key is next to it, and in PEM the exact label.
+    private static IEnumerable<(string Name, string Input)> PrivateKeyFiles(Dictionary<string, string> keys)
+    {
+        System.Numerics.BigInteger[] dsaNumbers = [(System.Numerics.BigInteger.One << 1024) - 1, System.Numerics.BigInteger.One << 159, 2, 3];
+        var dsaWire = Convert.FromBase64String(DsaLine(dsaNumbers).Split(' ')[1]);
+        var dsaDer = new AsnWriter(AsnEncodingRules.DER);
+
+        using (dsaDer.PushSequence())
+            foreach (var number in (System.Numerics.BigInteger[])[0, .. dsaNumbers, 1])
+                dsaDer.WriteInteger(number);
+
+        yield return ("dsa private key", PemEncoding.WriteString("DSA PRIVATE KEY", dsaDer.Encode()));
+        yield return ("dsa private key in openssh format", OpenSshFile(keys, "ssh-ed25519", dsaWire, privateSection: Field([.. new byte[8], .. dsaWire])));
+        yield return ("ssh-ed25519 private key next to an ssh-dss public key", OpenSshFile(keys, "ssh-ed25519", dsaWire));
+        yield return ("ssh-rsa private key next to an ssh-dss public key", OpenSshFile(keys, "ssh-rsa", dsaWire));
+
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        yield return ("ecdsa private key", ecdsa.ExportECPrivateKeyPem());
+        yield return ("ecdsa private key in pkcs#8", ecdsa.ExportPkcs8PrivateKeyPem());
+
+        yield return ("ssh-rsa private key in pkcs#1", RsaPkcs1);
+        yield return ("ssh-rsa private key in pkcs#1, two spaces in its label", RsaPkcs1.Replace("RSA PRIVATE", "RSA  PRIVATE"));
+    }
+
+    private static readonly string RsaPkcs1 = SshKeys.RsaPem();
+
+    // The OpenSSH private key file of this type with another public key, and its own private section or another.
+    private static string OpenSshFile(Dictionary<string, string> keys, string type, byte[] publicKey, byte[]? privateSection = null)
+    {
+        var file = keys[$"{type}-private"];
+        var blob = Convert.FromBase64String(file[PemEncoding.Find(file).Base64Data]);
+        var ownPublicKey = Field(Convert.FromBase64String(keys[$"{type}-public"].Split(' ')[1]));
+        var start = blob.AsSpan().IndexOf(ownPublicKey);
+
+        return PemEncoding.WriteString("OPENSSH PRIVATE KEY", [.. blob[..start], .. Field(publicKey), .. privateSection ?? blob[(start + ownPublicKey.Length)..]]);
     }
 
     // x/crypto reads one size of DSA key, with p of 1024 bits and q of 160, and asks that g and y

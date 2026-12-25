@@ -23,7 +23,7 @@ internal static class SshNetKeys
     {
         ED25519Key ed25519 => FromEd25519(ed25519),
         RsaKey rsa => SshKeyParser.FromRsaNumbers(Bc(rsa.Modulus), Bc(rsa.Exponent), Bc(rsa.D), Bc(rsa.P), Bc(rsa.Q), openSshFormat),
-        _ => throw new FormatException("unsupported SSH key type: only ssh-ed25519 and ssh-rsa keys work with age"),
+        _ => throw SshKeyParser.UnsupportedKeyType(),
     };
 
     /// <summary>

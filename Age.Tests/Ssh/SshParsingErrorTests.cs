@@ -3,6 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using AgeSharp;
 using AgeSharp.Ssh.Keys;
+using Org.BouncyCastle.Asn1;
+using Org.BouncyCastle.Asn1.Pkcs;
+using Org.BouncyCastle.Asn1.X509;
+using Org.BouncyCastle.Asn1.X9;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Generators;
 using Org.BouncyCastle.Crypto.Parameters;
@@ -117,19 +121,44 @@ public class SshParsingErrorTests
     private const string InvalidOpenSshKey = "invalid OpenSSH private key: ";
     private const string IncorrectExponent = "invalid ssh-rsa key: incorrect public exponent";
     private const string PartsOfDifferentKeys = "invalid ssh-rsa private key: its parts do not belong together";
+    private const string AnotherType = "unsupported SSH key type: only ssh-ed25519 and ssh-rsa keys work with age";
+    private const string NoPrivateKey = "PEM does not contain a private key";
 
     private static readonly Dictionary<string, (string Pem, string Error)> MalformedPems = new()
     {
         ["no PEM block"] = ("not a key file", "no PEM block: a key file's -----BEGIN line must start at the beginning of a line"),
         ["pkcs#1 body not a key"] = ("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n", "invalid PEM private key: "),
+        ["pkcs#8 body not a key"] = ("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n", "invalid PEM private key: "),
+        ["pkcs#8 label over a pkcs#1 key"] = (Pem("PRIVATE KEY", Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(Rsa2048.Private).ParsePrivateKey().GetEncoded()), "invalid PEM private key: "),
         ["openssh body not a key"] = (Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0 not really"u8.ToArray()), InvalidOpenSshKey),
         ["openssh body truncated"] = (Pem("OPENSSH PRIVATE KEY", "openssh-key-v1\0"u8.ToArray()), InvalidOpenSshKey),
         ["openssh without an end"] = ("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n", "invalid PEM: "),
         ["a public key"] = (Pem("PUBLIC KEY", Org.BouncyCastle.X509.SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(Rsa2048.Public).GetEncoded()),
-            "PEM does not contain a private key"),
+            NoPrivateKey),
         ["a key of another type"] = (Pem("PRIVATE KEY", Org.BouncyCastle.Pkcs.PrivateKeyInfoFactory.CreatePrivateKeyInfo(new X25519PrivateKeyParameters(new byte[32])).GetEncoded()),
-            "unsupported private key type: X25519PrivateKeyParameters"),
+            AnotherType),
+        // Refused before anything else in them is read, so there is no key in these. BouncyCastle would
+        // check a DSA key's numbers, public or private, and a curve that the file brings: seconds for a few kB.
+        ["dsa"] = (Pem("DSA PRIVATE KEY", NoKey), AnotherType),
+        ["dsa, passphrase-protected"] = ("-----BEGIN DSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\nAQID\n-----END DSA PRIVATE KEY-----\n", AnotherType),
+        ["dsa in pkcs#8"] = (Pkcs8KeyOfType(X9ObjectIdentifiers.IdDsa), AnotherType),
+        ["dsa in openssh"] = (OpenSshKeyOfType("ssh-dss"), AnotherType),
+        ["ecdsa"] = (Pem("EC PRIVATE KEY", NoKey), AnotherType),
+        ["ecdsa in pkcs#8"] = (Pkcs8KeyOfType(X9ObjectIdentifiers.IdECPublicKey), AnotherType),
+        ["ecdsa in openssh"] = (OpenSshKeyOfType("ecdsa-sha2-nistp256"), AnotherType),
+        ["a public key of an unknown type"] = (Pem("PUBLIC KEY", new SubjectPublicKeyInfo(new AlgorithmIdentifier(new DerObjectIdentifier("1.2.3")), NoKey).GetEncoded()), NoPrivateKey),
     };
+
+    private static byte[] NoKey => [1, 2, 3];
+
+    private static string Pkcs8KeyOfType(DerObjectIdentifier algorithm) =>
+        Pem("PRIVATE KEY", new PrivateKeyInfo(new AlgorithmIdentifier(algorithm), new DerOctetString(NoKey)).GetEncoded());
+
+    private static string OpenSshKeyOfType(string type)
+    {
+        var (before, publicKey, section) = OpenSshParts("ed25519_plain");
+        return Pem("OPENSSH PRIVATE KEY", [.. before, .. Field(publicKey), .. Field([.. section[..8], .. Field(Encoding.ASCII.GetBytes(type)), .. NoKey])]);
+    }
 
     public static TheoryData<string> MalformedPrivateKeys => [.. MalformedPems.Keys];
 
@@ -142,6 +171,15 @@ public class SshParsingErrorTests
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
 
         Assert.StartsWith(error, ex.Message, StringComparison.Ordinal);
+    }
+
+    // No key of another type gets this far today: a file with one is refused before the key is read.
+    [Fact]
+    public void Describe_KeyOfAnotherType_ThrowsFormatException()
+    {
+        var ex = Assert.Throws<FormatException>(() => SshKeyParser.Describe(new X25519PrivateKeyParameters(new byte[32]), openSshFormat: false));
+
+        Assert.Equal(AnotherType, ex.Message);
     }
 
     // Cut anywhere, the file is refused, and so is a whole file whose private section is cut: of
@@ -384,6 +422,25 @@ public class SshParsingErrorTests
         Assert.True(reading < testing / 2, $"read in {reading.TotalMilliseconds:F1} ms, where one test takes {testing.TotalMilliseconds:F1} ms");
     }
 
+    // An OpenSSH file with an Ed25519 key, whose public key is a DSA one. go-age goes by the private key
+    // and reads it. BouncyCastle also reads the public key, and raises its y to the power of q. The key
+    // is read either way, so only the time shows it.
+    [Fact]
+    public void ParseSshIdentity_NextToADsaPublicKey_IsReadWithoutCheckingThatOne()
+    {
+        var number = Org.BouncyCastle.Math.BigInteger.One.ShiftLeft(3072).Subtract(Org.BouncyCastle.Math.BigInteger.One);
+        var (two, three) = (Org.BouncyCastle.Math.BigInteger.Two, Org.BouncyCastle.Math.BigInteger.Three);
+        byte[] dsa = [.. Field("ssh-dss"u8.ToArray()), .. new[] { number, number, two, three }.SelectMany(n => Field(n.ToByteArray()))];
+        var (before, _, section) = OpenSshParts("ed25519_plain");
+        var pem = Pem("OPENSSH PRIVATE KEY", [.. before, .. Field(dsa), .. Field(section)]);
+        var checking = Fastest(() => three.ModPow(number, number));
+
+        var reading = Fastest(() => SshIdentity.Parse(pem));
+
+        Assert.Equal(SshIdentity.Parse(SshFixture("ed25519_plain")).Recipient.ToString(), SshIdentity.Parse(pem).Recipient.ToString());
+        Assert.True(reading < checking / 2, $"read in {reading.TotalMilliseconds:F1} ms, where checking the other key takes {checking.TotalMilliseconds:F1} ms");
+    }
+
     private static TimeSpan Fastest(Func<object> act) => Enumerable.Range(0, 5).Min(_ =>
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -391,7 +448,8 @@ public class SshParsingErrorTests
         return clock.Elapsed;
     });
 
-    // BouncyCastle is the application's too: the keys it builds itself are tested as before.
+    // BouncyCastle is the application's too: the keys it builds itself are tested as before, and its
+    // DSA keys (here with y = 2, which is 1 to the power of q = 3, modulo p = 7) are not refused.
     [Fact]
     public void ParseSshRecipient_LeavesTheTestOnForTheApplication()
     {
@@ -399,6 +457,8 @@ public class SshParsingErrorTests
         Assert.Throws<FormatException>(() => Recipients.ParseOne(RsaPublicKeyWithAModulusOf(16385)));
 
         Assert.Throws<ArgumentException>(() => new RsaKeyParameters(false, SshKeys.Prime2048, Org.BouncyCastle.Math.BigInteger.ValueOf(65537)));
+        _ = new DsaPublicKeyParameters(Org.BouncyCastle.Math.BigInteger.Two, new DsaParameters(
+            Org.BouncyCastle.Math.BigInteger.ValueOf(7), Org.BouncyCastle.Math.BigInteger.Three, Org.BouncyCastle.Math.BigInteger.Two));
     }
 
     // PKCS#1 and PKCS#8 keys, which BouncyCastle's PEM reader turns into key parameters itself.

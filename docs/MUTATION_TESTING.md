@@ -268,6 +268,7 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *two checks*: `i == line.Length ? …` → `false ? …`
 - *cannot happen*: `keyEnd < 0` → `keyEnd <= 0`
 - *which error*: `openSshFormat: false` → `openSshFormat: true`
+- *which error*: `algorithm.FirstOrDefault()` → `algorithm.First()`
 - *which error*: `wireBytes.Length < 4` → `wireBytes.Length <= 4` (twice)
 - *which error*: `BinaryPrimitives.ReadUInt32BigEndian(wireBytes) > (uint)wireBytes.Length - 4` → `BinaryPrimitives.ReadUInt32BigEndian(wireBytes) >= (uint)wireBytes.Length - 4`
 - *cannot happen*: `"failed to read PEM object"` → `""`
@@ -281,7 +282,6 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *empty*: `rest.Length >= 4` → `rest.Length > 4`
 - *empty*: `section.Length >= 8` → `section.Length > 8`
 - *which error*: `rest.Length < 4` → `rest.Length <= 4`
-- *which error*: `return false;` → `return true;`
 - *two checks*: `rest.Length < 4` → `rest.Length <= 4`
 - *in a filter*: `key is null ? …` → `false ? …`
 - *in a filter*: `ex is ArgumentException or InvalidOperationException or IOException or InvalidCastException or Asn1Exception` → `ex is not ArgumentException or InvalidOperationException or IOException or InvalidCastException or Asn1Exception`
