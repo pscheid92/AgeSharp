@@ -42,8 +42,6 @@ It exits 0 if everything is as known, 1 if there is more or fewer, and 2 if a ca
 **An update of BouncyCastle, SSH.NET or .NET may change the numbers.** The cases named "… alone" use
 BouncyCastle without AgeSharp. What changes there is not AgeSharp's doing, and belongs in the list.
 
-One copy in the list is marked UNDECIDED: AgeSharp could avoid it, and does not yet.
-
 ## What it does not find
 
 - **What something has been written over since.** That is mostly the stack, where the next call works

@@ -240,6 +240,8 @@ Compared with preview.7, for the parts of the API that carried over.
 
 - Secrets AgeSharp holds itself are cleared once used, and the README's "Secrets in memory"
   section says which copies are not AgeSharp's to clear (#131, #132, #156).
+- `X25519Identity.Generate` no longer leaves a copy of the new key in memory, which `Dispose`
+  didn't clear. BouncyCastle's random generator kept it; the key now comes from .NET's.
 - The tagged recipients' P-256 exchange runs in constant time on the platform's
   `ECDiffieHellman`. BouncyCastle's is kept for the browser (#135).
 - The README's examples start from post-quantum keys (`MlKem768X25519Identity`).

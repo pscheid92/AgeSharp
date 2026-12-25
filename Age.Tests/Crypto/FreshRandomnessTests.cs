@@ -1,4 +1,5 @@
 using AgeSharp;
+using AgeSharp.Crypto.Encodings;
 using Xunit;
 
 namespace Age.Tests.Crypto;
@@ -55,6 +56,27 @@ public class FreshRandomnessTests
     {
         Assert.NotEqual(X25519Identity.Generate().ToSecretString(), X25519Identity.Generate().ToSecretString());
         Assert.NotEqual(MlKem768X25519Identity.Generate().ToSecretString(), MlKem768X25519Identity.Generate().ToSecretString());
+    }
+
+    // The spec's identity is 32 random bytes. BouncyCastle can generate X25519 keys too, but five bits
+    // of those are always the same, and it keeps a copy that nothing clears.
+    [Fact]
+    public void AGeneratedX25519Identity_IsRandomInEveryBit()
+    {
+        var (everSet, everClear) = (new byte[32], new byte[32]);
+
+        for (var i = 0; i < 64; i++)
+        {
+            var key = Bech32.Decode(X25519Identity.Generate().ToSecretString(), (_, data) => data);
+
+            for (var at = 0; at < key.Length; at++)
+            {
+                everSet[at] |= key[at];
+                everClear[at] |= (byte)~key[at];
+            }
+        }
+
+        Assert.All(everSet.Concat(everClear), bits => Assert.Equal(0xff, bits));
     }
 
     private static (byte[] FileKey, byte[] Nonce) SecretsOf(byte[] file, X25519Identity identity)
