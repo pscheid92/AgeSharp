@@ -17,10 +17,6 @@ internal static class KnownCopies
     public static Copies[] X25519Agreement(string key) => [new(key, "uint[8]", 1)];
     public static readonly Copies[] MlKemKey = [new("ML-KEM seed", "byte[64]", 1), new("ML-KEM seed", "byte[2400]", 1)];
 
-    // UNDECIDED: BouncyCastle's random generator keeps the last 32 bytes it gave out, which are a new
-    // X25519 key. AgeSharp could avoid this copy with .NET's random numbers.
-    public static readonly Copies[] NewX25519Key = [new("key", "byte[32]", 1)];
-
     // What that comes to for a file: its header, its payload and the stanza that is used.
     public static readonly Copies[] HeaderMac = Hkdf("file key", 16, "header MAC key");
     public static readonly Copies[] File = [.. HeaderMac, .. Hkdf("file key", 16, "payload key")];

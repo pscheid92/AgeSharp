@@ -110,7 +110,7 @@ internal static class Cases
         {
             using var key = X25519Identity.Generate();
             return Masked.OfText(key.ToSecretString());
-        }, KnownCopies.NewX25519Key),
+        }, []),
         new("generating a post-quantum key", _ =>
         {
             using var key = MlKem768X25519Identity.Generate();

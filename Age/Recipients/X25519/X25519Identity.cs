@@ -4,7 +4,6 @@ using AgeSharp.Crypto.Encodings;
 using AgeSharp.Internal;
 using Org.BouncyCastle.Crypto.Agreement;
 using Org.BouncyCastle.Crypto.Parameters;
-using Org.BouncyCastle.Security;
 
 namespace AgeSharp;
 
@@ -64,10 +63,9 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
     /// <summary>Generates a new identity from a cryptographically secure random key.</summary>
     public static X25519Identity Generate()
     {
-        // Generated straight into the array this identity owns and clears, as
-        // X25519PrivateKeyParameters generates it: that object would keep a copy nothing clears.
+        // Not with BouncyCastle, whose random generator keeps a copy of the key that nothing clears.
         var raw = new byte[KeySize];
-        Org.BouncyCastle.Math.EC.Rfc7748.X25519.GeneratePrivateKey(new SecureRandom(), raw);
+        RandomNumberGenerator.Fill(raw);
         return new X25519Identity(raw);
     }
 
