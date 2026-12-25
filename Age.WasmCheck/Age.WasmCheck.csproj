@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- Runs AgeSharp on .NET's browser runtime, the one a Blazor WebAssembly app runs on, and checks
+       what README.md says it does there. `make wasm` publishes it and starts it in Node, as CI does.
+       It is not in the solution, because only this project needs the browser's runtime, which a
+       restore downloads (about 30 MB). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+
+    <!-- The first .NET 10, not the newest: apps may still be built with it, and its interpreter has
+         a bug that AgeSharp has to work around (see Stanza.Clear). -->
+    <RuntimeFrameworkVersion>10.0.0</RuntimeFrameworkVersion>
+
+    <!-- Trimmed as a Blazor app is by default, so that what is missing there is missing here. -->
+    <TrimMode>partial</TrimMode>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+
+    <!-- The compressed copies of every file are for a web server. -->
+    <CompressionEnabled>false</CompressionEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For CctvTestRunner, which is an xunit test. Program.cs calls it itself. -->
+    <PackageReference Include="xunit" Version="2.9.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Age\Age.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Age.TestKit\*.cs" LinkBase="TestKit" />
+  </ItemGroup>
+
+  <!-- Embedded, because the browser's runtime starts without any files. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Age.TestKit\testdata\*" LogicalName="testdata/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Age.Tests\TestData\EncryptedSsh\*" LogicalName="ssh/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Age.Tests\TestData\GoAge\*" LogicalName="go-age/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Age.Tests\TestData\Hpke\goage-plugin-tagtest-recipients.txt" LogicalName="tagged-recipients" />
+  </ItemGroup>
+
+</Project>
