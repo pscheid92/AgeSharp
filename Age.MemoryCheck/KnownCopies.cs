@@ -33,14 +33,11 @@ internal static class KnownCopies
     public static readonly Copies[] SshEd25519Identity =
         [.. X25519Agreement("X25519 form of the seed"), new("shared secret before the tweak (ssh-ed25519)", "byte[32]", 1), .. SshEd25519Stanza];
 
-    // What stays of a key file, by the file's name. BouncyCastle reads the first two, and SSH.NET the
-    // others: those that are protected, and those with padding that BouncyCastle does not take.
+    // What stays of a key file, by the file's name: the seed that BouncyCastle's key object holds, and
+    // what SSH.NET leaves of the protected ones.
     public static Copies[] SshKeyFile(string name) => name switch
     {
-        "ed25519_plain" => In("seed", 135, 32),
-        "rsa_plain" => [.. In("d", 953), .. In("p", 953)],
-        "ed25519_plain_padding_full_block" => [.. In("seed", 242, 144, 144, 64, 32, 32), .. ReadToEnd(383)],
-        "rsa_plain_leading_zeros" => [.. In("d", 1286, 960, 959, 256), .. In("p", 1286, 960, 959, 128), .. ReadToEnd(1024)],
+        "ed25519_plain" => In("seed", 32),
         "ed25519_aes256ctr" => [.. In("seed", 144, 64, 32), .. In("SSH passphrase, in bytes", 7)],
         "rsa_aes256ctr" => [.. In("d", 960, 256), .. In("p", 960, 128), .. In("SSH passphrase, in bytes", 7)],
         "rsa_legacy_pem" => [.. In("d", 1191, 256), .. In("p", 1191, 128), .. In("SSH passphrase, in bytes", 15, 7)],
@@ -54,10 +51,6 @@ internal static class KnownCopies
     // The two keys that HPKE derives, each with the second half of HKDF.
     private static Copies[] Hpke(string stanza) =>
         [.. HkdfExpand($"HPKE's extracted key ({stanza})", $"wrapping key ({stanza})"), .. HkdfExpand($"HPKE's extracted key ({stanza})", $"wrapping nonce ({stanza})")];
-
-    // SSH.NET reads the text of a key file with a StreamReader into a StringBuilder.
-    private static Copies[] ReadToEnd(int size) =>
-        [new("key file's text, in bytes", "byte[1024]", 1), new("key file's text, in characters", "char[1025]", 1), new("key file's text, in characters", $"char[{size}]", 1)];
 
     private static Copies[] In(string secret, params int[] sizes) => [.. sizes.Select(size => new Copies(secret, $"byte[{size}]", 1))];
 }

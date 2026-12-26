@@ -166,22 +166,6 @@ public class UntrustedTextInErrorsTests
         Assert.Equal("unsupported SSH key type: \"ssh-\\x1b[2J\\x1b]0;owned\\x07evil\"", ex.Message);
     }
 
-    // BouncyCastle names what it could not read, here the curve of an ECDSA public key. The private
-    // section ends after its check values, or AgeSharp would refuse the type of key it names first.
-    [Fact]
-    public void WhatBouncyCastleSaysAboutAKeyFile_IsWrittenOut()
-    {
-        var publicKey = Concat(Str("ecdsa-sha2-nistp256"u8), Str(Encoding.ASCII.GetBytes(Hostile + "evil")), Str(new byte[65]));
-        var blob = Concat("openssh-key-v1\0"u8.ToArray(), Str("none"u8), Str("none"u8), Str([]), [0, 0, 0, 1], Str(publicKey), Str(new byte[8]));
-        var pem = $"-----BEGIN OPENSSH PRIVATE KEY-----\n{Convert.ToBase64String(blob)}\n-----END OPENSSH PRIVATE KEY-----\n";
-
-        var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
-
-        // The inner exception is BouncyCastle's own, with its message as it wrote it.
-        Assert.Contains("\\x1b[2J\\x1b]0;owned\\x07evil", ex.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(ex.Message, c => char.IsControl(c));
-    }
-
     // --- a plugin -----------------------------------------------------------------------------
 
     private static PluginConnection Scripted(string pluginOutput) =>
@@ -256,12 +240,6 @@ public class UntrustedTextInErrorsTests
             Assert.True(e.Message.Length <= LongestMessage, $"{e.GetType().Name}'s message is {e.Message.Length} characters");
         }
     }
-
-    private static byte[] Str(ReadOnlySpan<byte> value) =>
-        [(byte)(value.Length >> 24), (byte)(value.Length >> 16), (byte)(value.Length >> 8), (byte)value.Length, .. value];
-
-    private static byte[] Concat(params byte[][] parts) =>
-        [.. parts.SelectMany(p => p)];
 
     // A stanza body as the protocol writes it: unpadded base64 in 64-column lines, the last one short.
     private static string Body(string text)

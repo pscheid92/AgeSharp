@@ -91,7 +91,7 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
   `IsIncorrectPassphrase` is true, so an app can ask again instead of reporting a damaged
   file.
 - **More SSH keys:** unprotected OpenSSH keys that BouncyCastle's reader refuses but
-  OpenSSH and go-age read are now read, through SSH.NET (#108).
+  OpenSSH and go-age read are now read (#108).
 
 ### Behaviour changes
 
@@ -187,6 +187,8 @@ Compared with preview.7, for the parts of the API that carried over.
   - PKCS#1 DER under the `OPENSSH PRIVATE KEY` label, which is what BouncyCastle writes
     for RSA.
   - An Ed25519 private key field of other than 64 bytes.
+  - In an unprotected OpenSSH file, options for a KDF when it names none.
+  - An RSA private exponent that is not below the modulus.
   - In PKCS#1 or PKCS#8, an exponent above 2^31 − 1, or CRT values that do not belong to
     the key, as Go refuses them since 1.24; and any encoding but DER.
   - In PKCS#8, an RSA or Ed25519 key under another algorithm's name, such as RSA-PSS, and an
@@ -194,6 +196,10 @@ Compared with preview.7, for the parts of the API that carried over.
 
   A passphrase-protected OpenSSH key is decrypted by SSH.NET, which still reads an Ed25519
   field of the wrong length.
+- An unprotected OpenSSH private key file that ssh-keygen would not write is judged as go-age
+  judges it. One with padding that doesn't fill a block of eight bytes, or with a negative private
+  number in an RSA key, was refused, and is now read. One that names a KDF but no cipher was read,
+  and now counts as passphrase-protected, though no passphrase opens it.
 - Encrypting to more than 1024 recipient stanzas is an `AgeException`, as go-age refuses
   it from v1.4.0 on. AgeSharp used to write such a file and then refuse to read it.
 - An SSH public key is read from authorized_keys text as go-age reads it (x/crypto's

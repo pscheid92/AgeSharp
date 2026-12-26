@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using AgeSharp;
 using AgeSharp.Ssh.Keys;
@@ -98,24 +97,13 @@ internal static class Targets
     {
         try
         {
-            ReadOnlySpan<byte> rest = PemBlock.Read(key).Content.AsSpan("openssh-key-v1\0".Length);
-            ReadString(ref rest); // the cipher
-            ReadString(ref rest); // the KDF
-            var options = ReadString(ref rest);
-            ReadString(ref options); // the salt
-            return BinaryPrimitives.ReadUInt32BigEndian(options);
+            var options = new OpenSshKeyFile(PemBlock.Read(key).Content).KdfOptions;
+            OpenSshKeyFile.ReadString(ref options); // the salt
+            return OpenSshKeyFile.ReadUInt32(ref options);
         }
         catch (Exception)
         {
             return 0;
-        }
-
-        static ReadOnlySpan<byte> ReadString(ref ReadOnlySpan<byte> rest)
-        {
-            var length = checked((int)BinaryPrimitives.ReadUInt32BigEndian(rest));
-            var value = rest.Slice(4, length);
-            rest = rest[(4 + length)..];
-            return value;
         }
     }
 

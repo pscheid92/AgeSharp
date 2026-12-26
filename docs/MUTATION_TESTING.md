@@ -20,6 +20,8 @@ isn't listed below needs a test, or a line below.
   is missing. A test that is skipped catches nothing.
 - **Don't build or test in the same checkout while it runs.** It puts its changed library into the
   Debug output.
+- **Run it when the computer has little else to do.** On a busy one, a test with a time limit can
+  fail and so seem to have caught a change that really survives.
 - **Its first warnings are normal**: that a simulated build of `Age.TestPlugin` failed, and that some
   changes don't compile.
 - **The report** is `Age/StrykerOutput/<time>/reports/mutation-report.html`. Look for *Survived* and
@@ -40,7 +42,7 @@ recipients, HPKE, encrypted identity files, and the SSH recipients and identitie
 
 ## What survives
 
-In a run on macOS, 167 changes survive, each because it makes no difference that a test could see.
+In a run on macOS, 164 changes survive, each because it makes no difference that a test could see.
 In a report, compare a file's *Undetected* with the number after its name here.
 
 The reasons:
@@ -272,7 +274,11 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *not used*: `lineFeed < 0` → `lineFeed <= 0`
 - *empty*: `lineFeed >= 0` → `lineFeed > 0`
 
-**`Ssh/Keys/SshKeyParser.cs`** (19)
+**`Ssh/Keys/OpenSshKeyFile.cs`** (1)
+
+- *secret*: `ZeroMemory(bytes);` removed
+
+**`Ssh/Keys/SshKeyParser.cs`** (15)
 
 - *cannot happen*: `candidate.IndexOfAny(FieldSeparators) < 0` → `candidate.IndexOfAny(FieldSeparators) <= 0`
 - *two checks*: `i == line.Length ? …` → `false ? …`
@@ -280,14 +286,11 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *secret*: `ZeroMemory(bytes);` removed
 - *which error*: `wireBytes.Length < 4` → `wireBytes.Length <= 4` (twice)
 - *which error*: `BinaryPrimitives.ReadUInt32BigEndian(wireBytes) > (uint)wireBytes.Length - 4` → `BinaryPrimitives.ReadUInt32BigEndian(wireBytes) >= (uint)wireBytes.Length - 4`
-- *cannot happen*: `"invalid SSH private key"` → `""` (twice)
+- *cannot happen*: `"invalid SSH private key"` → `""`
 - *cannot happen*: `"invalid ssh-rsa private key"` → `""`
 - *two checks*: `d.SignValue <= 0` → `d.SignValue < 0`
 - *two checks*: `qInv.SignValue > 0` → `qInv.SignValue >= 0`
 - *two checks*: `qInv.CompareTo(p) < 0` → `qInv.CompareTo(p) <= 0`
 - *two checks*: `value.SignValue > 0` → `value.SignValue >= 0`
 - *two checks*: `value.CompareTo(modulus) < 0` → `value.CompareTo(modulus) <= 0`
-- *empty*: `rest.Length >= 4` → `rest.Length > 4`
-- *empty*: `section.Length >= 8` → `section.Length > 8`
-- *which error*: `rest.Length < 4` → `rest.Length <= 4`
 - *two checks*: `rest.Length < 4` → `rest.Length <= 4`

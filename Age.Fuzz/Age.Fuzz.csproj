@@ -16,9 +16,10 @@
     <ProjectReference Include="..\Age\Age.csproj" />
   </ItemGroup>
 
-  <!-- How the tests ask go-age. -->
+  <!-- How the tests ask go-age, and how they write OpenSSH key files. -->
   <ItemGroup>
     <Compile Include="..\Age.Tests\TestSupport\GoAgeOracle.cs" Link="Compare\GoAgeOracle.cs" />
+    <Compile Include="..\Age.Tests\TestSupport\OpenSshKeyParts.cs" Link="Compare\OpenSshKeyParts.cs" />
     <Compile Include="..\Age.Tests\TestSupport\Programs.cs" Link="Compare\Programs.cs" />
   </ItemGroup>
 

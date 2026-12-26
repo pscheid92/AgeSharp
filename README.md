@@ -46,10 +46,9 @@ and needs to raise its pin to 2.7.0.
   ChaCha20-Poly1305 backend in the browser, where the platform cipher is
   unavailable. The exceptions: of passphrase-protected SSH keys, only ssh-ed25519
   keys protected with `aes256-gcm@openssh.com` or `chacha20-poly1305@openssh.com`
-  decrypt there — not `ssh-keygen`'s default AES-CTR, and no ssh-rsa key; an
-  unprotected ssh-rsa key that only SSH.NET reads (one BouncyCastle refuses) is
-  refused there too; and the tagged recipients' P-256 exchange, constant-time
-  elsewhere, runs on BouncyCastle's managed P-256, which is not
+  decrypt there — not `ssh-keygen`'s default AES-CTR, and no ssh-rsa key; and the
+  tagged recipients' P-256 exchange, constant-time elsewhere, runs on
+  BouncyCastle's managed P-256, which is not
 
 ## Installation
 
@@ -658,7 +657,7 @@ On macOS or Linux, a full run skips only the three Windows-only tests.
 | `Age.Fuzz` | A mutation fuzzer over the parsers and the plugin protocol, and the comparison with go-age on generated files |
 | `Age.MemoryCheck` | Searches the memory of processes that have used AgeSharp for secrets left behind; only on macOS |
 | `Age.Benchmarks` | BenchmarkDotNet benchmarks |
-| `tools/go-age-oracle` | A small Go program that asks go-age's library what it accepts, for `GoAgeParsingTests` and `make compare` |
+| `tools/go-age-oracle` | A small Go program that asks go-age's library what it accepts, for `GoAgeParsingTests`, `MalformedOpenSshKeyTests` and `make compare` |
 
 Inside `Age`, the public types sit at the top or in a folder named after the domain concept
 they serve. All of them are in the `AgeSharp` namespace. Internal code takes its folder's

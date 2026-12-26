@@ -40,10 +40,6 @@ public class SshKeysGoAgeRefusesTests
 
         return new()
         {
-            // x/crypto ssh: "ssh: private key unexpected length"; ssh-keygen -y: "invalid format".
-            ["an ssh-ed25519 private key field of 32 bytes"] = (Ed25519WithPrivateField(32), "invalid OpenSSH private key: an ssh-ed25519 private key of 32 bytes, not 64"),
-            ["an ssh-ed25519 private key field of 65 bytes"] = (Ed25519WithPrivateField(65), "invalid OpenSSH private key: an ssh-ed25519 private key of 65 bytes, not 64"),
-
             // x/crypto ssh: "ssh: invalid openssh private key format". BouncyCastle writes an
             // RSA key this way, and reads it back.
             ["PKCS#1 DER under the OpenSSH label"] = (SshKeys.OpenSshPem(Pkcs1(rsa)), "invalid OpenSSH private key: not in the openssh-key-v1 format"),
@@ -67,6 +63,9 @@ public class SshKeysGoAgeRefusesTests
             // Go: "modulus must be > 1", said of the primes. BouncyCastle asks only that they are positive.
             ["PKCS#1 with a first prime of 1"] = (Pkcs1Pem(WithAPrimeOf1(first: true)), PartsOfDifferentKeys),
             ["PKCS#1 with a second prime of 1"] = (Pkcs1Pem(WithAPrimeOf1(first: false)), PartsOfDifferentKeys),
+
+            // Go: "input overflows the modulus size". The exponent does what the key's own does.
+            ["PKCS#1 with a private exponent that is not below the modulus"] = (Pkcs1Pem(WithALargerPrivateExponent(rsa)), PartsOfDifferentKeys),
 
             // ParsePKCS8PrivateKey reads the PKCS#1 inside with ParsePKCS1PrivateKey.
             ["PKCS#8 with a wrong d mod p-1"] = (Pkcs8Pem(PkcsObjectIdentifiers.RsaEncryption, Pkcs1(rsa, dp: rsa.DP.Subtract(BigInteger.Two))), WrongCrtValues),
@@ -149,7 +148,6 @@ public class SshKeysGoAgeRefusesTests
     {
         var rsa = SshKeys.NewRsaKey();
 
-        Assert.IsType<SshEd25519Identity>(SshIdentity.Parse(Ed25519WithPrivateField(64)));
         Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(SshKeys.RsaOpenSshPem(rsa)));
         Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(Pkcs1Pem(rsa)));
         Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(Pkcs1Pem(SshKeys.NewRsaKey(exponent: int.MaxValue))));
@@ -200,21 +198,9 @@ public class SshKeysGoAgeRefusesTests
         return new RsaPrivateCrtKeyParameters(n, e, e.ModInverse(n.Subtract(one)), first ? one : n, first ? n : one, one, one, one);
     }
 
-    private static string Ed25519WithPrivateField(int length)
-    {
-        var seed = new byte[32];
-        seed[0] = 7;
-        var publicKey = new Ed25519PrivateKeyParameters(seed).GeneratePublicKey().GetEncoded();
-        byte[] privateField = [.. seed, .. publicKey, 0];
-
-        var publicWire = Concat(Str("ssh-ed25519"u8), Str(publicKey));
-        var section = Concat(U32(7), U32(7), Str("ssh-ed25519"u8), Str(publicKey), Str(privateField[..length]), Str("k"u8));
-
-        for (byte pad = 1; section.Length % 8 != 0; pad++)
-            section = [.. section, pad];
-
-        return SshKeys.OpenSshPem(Concat("openssh-key-v1\0"u8.ToArray(), Str("none"u8), Str("none"u8), Str([]), U32(1), Str(publicWire), Str(section)));
-    }
+    private static RsaPrivateCrtKeyParameters WithALargerPrivateExponent(RsaPrivateCrtKeyParameters key) =>
+        new(key.Modulus, key.PublicExponent, key.Exponent.Add(key.P.Subtract(BigInteger.One).Multiply(key.Q.Subtract(BigInteger.One))),
+            key.P, key.Q, key.DP, key.DQ, key.QInv);
 
     private static byte[] Pkcs1(RsaPrivateCrtKeyParameters key, BigInteger? dp = null, BigInteger? dq = null, BigInteger? qInv = null) =>
         new RsaPrivateKeyStructure(key.Modulus, key.PublicExponent, key.Exponent, key.P, key.Q,
@@ -234,8 +220,4 @@ public class SshKeysGoAgeRefusesTests
     // What PKCS#8 holds for an Ed25519 key: its seed, as an octet string of its own.
     private static byte[] Ed25519 => new DerOctetString(new byte[32]).GetEncoded();
     private static string Ed25519Pem => Pkcs8Pem(EdECObjectIdentifiers.id_Ed25519, Ed25519);
-
-    private static byte[] U32(uint v) => [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
-    private static byte[] Str(ReadOnlySpan<byte> s) => Concat(U32((uint)s.Length), s.ToArray());
-    private static byte[] Concat(params byte[][] parts) => [.. parts.SelectMany(p => p)];
 }

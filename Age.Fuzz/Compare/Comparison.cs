@@ -15,8 +15,7 @@ internal sealed record Case(string Kind, GoAgeOracle.Question Question, Answer? 
 /// Whether it is the reason for two answers, go-age's and AgeSharp's. The answers say who reads the
 /// input and who does not; that it is of this kind must be seen in the input itself.
 /// </param>
-/// <param name="IsDecided">Whether the difference is there on purpose. If not, it was found and is yet to be decided on.</param>
-internal sealed record KnownDifference(string What, Func<GoAgeOracle.Question, Answer, Answer, bool> Explains, bool IsDecided = true)
+internal sealed record KnownDifference(string What, Func<GoAgeOracle.Question, Answer, Answer, bool> Explains)
 {
     /// <summary>As <see cref="Explains"/>, and false where that fails: then the input is not of this kind.</summary>
     public bool IsReasonFor(GoAgeOracle.Question question, Answer goAge, Answer ageSharp)
@@ -162,7 +161,7 @@ internal static class Comparisons
                 Console.WriteLine($"  {kind,-26} {count.Read,10} {count.Refused,12} {count.Known,8} {count.Different,10}");
 
             foreach (var (known, times) in comparison.KnownDifferences.Zip(_known))
-                Console.WriteLine($"  {(known.IsDecided ? "known" : "known, but UNDECIDED")}, {times} times: {known.What}");
+                Console.WriteLine($"  known, {times} times: {known.What}");
 
             // A kind that go-age never reads tests nothing, and a known difference that never comes
             // up may be none any more.

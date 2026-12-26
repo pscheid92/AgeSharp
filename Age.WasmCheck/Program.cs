@@ -54,13 +54,6 @@ await Check("refusing ed25519_aes256ctr", () => IsRefused("ed25519_plain", SshId
 await Check("refusing rsa_aes256gcm", () => IsRefused("rsa_plain", SshIdentity.Parse(Key("rsa_aes256gcm"), NeverAsked)));
 await Check("refusing rsa_legacy_pem", () => IsRefused("rsa_plain", SshIdentity.Parse(Key("rsa_legacy_pem"), Key("rsa_plain.pub"), NeverAsked)));
 
-// Not protected, but only SSH.NET reads it, and that needs the platform's RSA.
-await Check("refusing rsa_plain_leading_zeros", () =>
-{
-    Assert.Throws<FormatException>(() => SshIdentity.Parse(Key("rsa_plain_leading_zeros")));
-    return Task.CompletedTask;
-});
-
 // The conformance test xunit runs in Age.TestKit, for every way of reading a file but one: PipeAsync waits
 // for a task, and in a browser there is no second thread to finish it.
 await Check("the conformance vectors", () =>

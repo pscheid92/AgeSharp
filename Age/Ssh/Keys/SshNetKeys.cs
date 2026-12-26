@@ -1,17 +1,15 @@
 using System.Security.Cryptography;
-using System.Text;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
-using Renci.SshNet;
 using Renci.SshNet.Security;
 using BcBigInteger = Org.BouncyCastle.Math.BigInteger;
 
 namespace AgeSharp.Ssh.Keys;
 
 /// <summary>
-/// Keys read by SSH.NET, turned into what the rest of AgeSharp uses and held to the same
-/// checks as keys read by BouncyCastle: the public key derived from the private one, and Go's
-/// checks for RSA keys.
+/// Keys that SSH.NET decrypted, turned into what the rest of AgeSharp uses and held to the same
+/// checks as unprotected keys: the public key derived from the private one, and Go's checks for
+/// RSA keys.
 /// </summary>
 internal static class SshNetKeys
 {
@@ -30,33 +28,6 @@ internal static class SshNetKeys
         _ => throw SshKeyParser.UnsupportedKeyType(),
     };
 
-    /// <summary>
-    /// Reads an unprotected <c>openssh-key-v1</c> blob, or returns null if SSH.NET cannot.
-    /// </summary>
-    /// <exception cref="FormatException">SSH.NET reads it, but it is not a usable key.</exception>
-    public static (string keyType, byte[] publicWireBytes, AsymmetricKeyParameter privateKey)? ReadUnprotectedOpenSsh(byte[] blob)
-    {
-        PrivateKeyFile file;
-        var pem = Encoding.ASCII.GetBytes(OpenSshPem(blob));
-
-        try
-        {
-            file = new PrivateKeyFile(new MemoryStream(pem));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // Untrusted input, reported with whatever SSH.NET hit; the caller has its own error.
-            return null;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(pem);
-        }
-
-        using (file)
-            return From(file.Key, openSshFormat: true);
-    }
-
     /// <summary>An <c>openssh-key-v1</c> blob as the PEM text SSH.NET reads.</summary>
     public static string OpenSshPem(byte[] blob) =>
         "-----BEGIN OPENSSH PRIVATE KEY-----\n"
@@ -72,7 +43,7 @@ internal static class SshNetKeys
         try
         {
             return seed.Length == Ed25519PrivateKeyParameters.KeySize
-                ? SshKeyParser.Describe(new Ed25519PrivateKeyParameters(seed))
+                ? SshKeyParser.FromEd25519Seed(seed)
                 : throw new FormatException("invalid OpenSSH private key: malformed ssh-ed25519 key");
         }
         finally

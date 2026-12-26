@@ -1,5 +1,5 @@
-using System.Buffers.Binary;
 using System.Formats.Asn1;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Age.Tests;
@@ -9,8 +9,8 @@ using Org.BouncyCastle.Crypto.Parameters;
 namespace Age.Fuzz;
 
 /// <summary>
-/// SSH private key files in the formats go-age reads, with small changes to the text around the key
-/// or to the DER inside it.
+/// SSH private key files in the formats go-age reads, with small changes to the text around the key, to
+/// the DER inside it, or to the parts of an OpenSSH file.
 /// </summary>
 internal sealed class SshKeyFiles
 {
@@ -22,17 +22,9 @@ internal sealed class SshKeyFiles
             (question, goAge, ageSharp) => goAge is Answer.Refuses && AfterBrokenBlock(question.Input!) is { } rest && OfAgeSharp(rest).AgreesWith(ageSharp)),
         new("an OpenSSH ssh-ed25519 file whose private key and copy of the public key do not belong together: go-age takes the copy, AgeSharp computes the public key",
             (question, goAge, ageSharp) => (goAge, ageSharp) is (Answer.Reads { IsProtected: false } theirs, Answer.Reads { IsProtected: false } ours) && IsWithoutItsCopy(question.Input!, theirs.Found, ours.Found)),
-
-        // OpenSSH refuses all of the files that these two are about.
-        new("an unprotected OpenSSH file whose key derivation is not \"none\" without options: go-age refuses it, or takes it for a protected one, and AgeSharp does not look at that",
-            (question, goAge, ageSharp) => goAge is Answer.Refuses or Answer.Reads { IsProtected: true } && WithNoKdf(question.Input!) is { } same && OfAgeSharp(same).AgreesWith(ageSharp), IsDecided: false),
-        new("an OpenSSH file whose private section is not a multiple of eight bytes long, or whose RSA key has a negative coefficient: go-age reads it, AgeSharp refuses it",
-            (question, goAge, ageSharp) => (goAge, ageSharp) is (Answer.Reads, Answer.Refuses) && HasOddPrivateSection(question.Input!), IsDecided: false),
+        new("an OpenSSH ssh-rsa file with a negative modulus: go-age reads it as the key of a public key with a negative modulus, which AgeSharp does not read either",
+            (question, goAge, ageSharp) => (goAge, ageSharp) is (Answer.Reads, Answer.Refuses) && Parts(PemBlock.Read(question.Input!).Content).Numbers[0].Sign < 0),
     ];
-
-    // How the content of an unprotected OpenSSH file starts: with the cipher, the key derivation and its options.
-    private static ReadOnlySpan<byte> NoCipher => "openssh-key-v1\0\0\0\0\u0004none"u8;
-    private static ReadOnlySpan<byte> NoKdf => "\0\0\0\u0004none\0\0\0\0"u8;
 
     private const string Pkcs1 = "RSA PRIVATE KEY";
     private const string Pkcs8 = "PRIVATE KEY";
@@ -52,6 +44,7 @@ internal sealed class SshKeyFiles
 
     private readonly Random _random;
     private readonly (string Format, string Label, string Text)[] _files;
+    private readonly OpenSshKeyParts _ed25519, _rsa;
 
     public SshKeyFiles(string repo, Random random)
     {
@@ -62,7 +55,8 @@ internal sealed class SshKeyFiles
         var pkcs1 = rsa.ExportRSAPrivateKey();
         byte[] ed25519 = [.. Convert.FromHexString("302e020100300506032b657004220420"), .. RandomNumberGenerator.GetBytes(32)];
 
-        var openSsh = PemBlock.Read(TestKey("ed25519_plain")).Content;
+        _ed25519 = Parts(PemBlock.Read(TestKey("ed25519_plain")).Content);
+        _rsa = Parts(PemBlock.Read(TestKey("rsa_plain")).Content);
 
         _files =
         [
@@ -74,18 +68,19 @@ internal sealed class SshKeyFiles
             ("pkcs#1", Pkcs1, Pem(Pkcs1, pkcs1)),
 
             // An example of each known difference. A PKCS#1 key's version comes after two bytes of its
-            // own and four of its sequence. The OpenSSH key ends with 32 bytes of public key, the
-            // comment "test" after its length, and a byte of padding: 136 bytes of private section.
-            ("pkcs#1 version 1", Pkcs1, Pem(Pkcs1, With(pkcs1, 6, 1))),
+            // own and four of its sequence. An ssh-ed25519 key ends with a copy of its public key.
+            ("pkcs#1 version 1", Pkcs1, Pem(Pkcs1, With<byte>(pkcs1, 6, 1))),
             ("pkcs#8 after a colon", Pkcs8, $"-----BEGIN {Pkcs8}-----\n-----END {Pkcs8}-----:\n{Pem(Pkcs8, ed25519)}"),
-            ("openssh, another copy", OpenSsh, Pem(OpenSsh, With(openSsh, ^10, (byte)~openSsh[^10]))),
-            ("openssh, another KDF", OpenSsh, Pem(OpenSsh, With(openSsh, NoCipher.Length + 4, 0))),
-            ("openssh, no padding", OpenSsh, Pem(OpenSsh, With(openSsh, ^137, 135)[..^1])),
+            ("openssh, another copy", OpenSsh, Pem(OpenSsh, (_ed25519 with { Key = [_ed25519.Key[0], With(_ed25519.Key[1], ^1, (byte)~_ed25519.Key[1][^1])] }).ToContent())),
+            ("openssh, negative modulus", OpenSsh, Pem(OpenSsh, (_rsa with { Numbers = With(_rsa.Numbers, 0, -_rsa.Numbers[0]) }).ToContent())),
         ];
     }
 
     public Case Next()
     {
+        if (_random.Next(4) == 0)
+            return Ask("openssh, other parts", Pem(OpenSsh, AlterParts(_random.Pick(_ed25519, _rsa)).ToContent()));
+
         var (format, label, text) = _random.Pick(_files);
 
         text = _random.Next(20) switch
@@ -95,7 +90,67 @@ internal sealed class SshKeyFiles
             _ => Alterations.Alter(text, _random, [.. Tokens, _random.Pick(_files).Text]),
         };
 
-        return new Case(format, new GoAgeOracle.Question("ssh-identity", text));
+        return Ask(format, text);
+    }
+
+    private static Case Ask(string kind, string text) => new(kind, new GoAgeOracle.Question("ssh-identity", text));
+
+    // One or two parts of the file. All of the lengths are right, and so is the padding, unless that is changed.
+    // The public key is another one or none: AgeSharp refuses some ssh-rsa public keys that go-age reads, such
+    // as one with a zero before its modulus, and that is not what is compared here.
+    private OpenSshKeyParts AlterParts(OpenSshKeyParts file)
+    {
+        for (var changes = _random.Next(1, 3); changes > 0; changes--)
+            file = _random.Next(16) switch
+            {
+                0 => file with { Cipher = _random.Pick("", "None", "aes256-ctr") },
+                1 => file with { Kdf = _random.Pick("", "None", "bcrypt") },
+                2 => file with { KdfOptions = _random.Pick<byte[]>([0], [0, 0, 0, 1, 1, 0, 0, 0, 16]) },
+                3 => file with { KeyCount = _random.Pick(0u, 2u, uint.MaxValue) },
+                4 => file with { PublicKey = _random.Pick(_ed25519.PublicKey, _rsa.PublicKey, [], [1]) },
+                5 => file with { CheckValues = _random.Pick((0u, 0u), (7u, 8u)) },
+                6 => file with { KeyType = _random.Pick("", "ssh-rsa", "ssh-ed25519", "ssh-ed25519 ", "ssh-dss") },
+                7 => file with { Comment = _random.Pick<byte[]?>(null, [], [1], [1, 2, 3, 4, 5, 6, 7, 8]) },
+                < 10 => file with { Padding = AlterBytes(OpenSshKeyParts.Counting(_random.Pick(0, 1, 7, 8, 9, 255, 256))) },
+                < 13 when file.Key.Length == 6 => file with { Numbers = AlterNumber(file.Numbers) },
+                _ => WithOtherField(file),
+            };
+
+        return file;
+    }
+
+    private OpenSshKeyParts WithOtherField(OpenSshKeyParts file)
+    {
+        var at = _random.Next(file.Key.Length + 1);
+        return at == file.Key.Length
+            ? file with { Key = _random.Pick(file.Key[..^1], [.. file.Key, [1]]) }
+            : file with { Key = With(file.Key, at, AlterBytes(file.Key[at])) };
+    }
+
+    // As they are, or with a zero before them, a byte more or less, or one of them changed.
+    private byte[] AlterBytes(byte[] bytes) => _random.Next(6) switch
+    {
+        0 or 1 => bytes,
+        2 => [0, .. bytes],
+        3 => [.. bytes, (byte)(bytes.Length + 1)],
+        4 when bytes.Length > 0 => bytes[..^1],
+        5 when bytes.Length > 0 => AlterByte(bytes),
+        _ => [],
+    };
+
+    // One of n, e, d, q⁻¹ mod p, p and q, or both primes.
+    private BigInteger[] AlterNumber(BigInteger[] numbers)
+    {
+        var (at, d, p, q) = (_random.Next(6), numbers[2], numbers[4], numbers[5]);
+
+        return _random.Next(6) switch
+        {
+            0 or 1 => With(numbers, at, -numbers[at]),
+            2 => With(numbers, at, numbers[at] + _random.Pick(-2, -1, 1, 2)),
+            3 => With(numbers, at, _random.Pick(0, 1, -1, 65537)),
+            4 => With(numbers, 2, d + _random.Pick(-1, 1, 2) * (p - 1) * (q - 1)), // for the same key
+            _ => With(With(numbers, 4, q), 5, p),
+        };
     }
 
     private byte[] AlterByte(byte[] blob)
@@ -189,56 +244,14 @@ internal sealed class SshKeyFiles
     private static string? AfterBrokenBlock(string pem) =>
         Regex.Match(pem, @"-----BEGIN .*\n(.*:.*\n)*-----END (?=.*:)") is { Success: true } block ? pem[(block.Index + block.Length)..] : null;
 
-    // The same file with the right key derivation for one that is not protected, if it has another.
-    private static string? WithNoKdf(string pem)
+    private static T[] With<T>(T[] items, Index at, T value)
     {
-        using var block = PemBlock.Read(pem);
-        var content = block.Content.AsSpan();
-
-        return content.StartsWith(NoCipher) && !content[NoCipher.Length..].StartsWith(NoKdf)
-            ? Pem(OpenSsh, [.. NoCipher, .. NoKdf, .. content[(NoCipher.Length + NoKdf.Length)..]])
-            : null;
-    }
-
-    private static bool HasOddPrivateSection(string pem)
-    {
-        using var block = PemBlock.Read(pem);
-        ReadOnlySpan<byte> rest = block.Content;
-
-        if (!rest.StartsWith(NoCipher))
-            return false;
-
-        rest = rest[(NoCipher.Length + NoKdf.Length + 4)..]; // up to the number of keys
-        ReadField(ref rest); // the public key
-        var section = ReadField(ref rest);
-
-        if (section.Length % 8 != 0)
-            return true;
-
-        section = section[8..]; // the check values
-        if (!ReadField(ref section).SequenceEqual("ssh-rsa"u8))
-            return false;
-
-        // The modulus, both exponents, and the coefficient.
-        for (var i = 0; i < 3; i++)
-            ReadField(ref section);
-        return ReadField(ref section) is [>= 0x80, ..];
-    }
-
-    private static ReadOnlySpan<byte> ReadField(ref ReadOnlySpan<byte> rest)
-    {
-        var length = BinaryPrimitives.ReadInt32BigEndian(rest);
-        var field = rest.Slice(4, length);
-        rest = rest[(4 + length)..];
-        return field;
-    }
-
-    private static byte[] With(byte[] bytes, Index at, byte value)
-    {
-        byte[] changed = [.. bytes];
+        T[] changed = [.. items];
         changed[at] = value;
         return changed;
     }
+
+    private static OpenSshKeyParts Parts(byte[] content) => OpenSshKeyParts.Read(content);
 
     private static Answer OfAgeSharp(string pem) => Answer.OfAgeSharp(new GoAgeOracle.Question("ssh-identity", pem));
 
