@@ -86,10 +86,11 @@ internal sealed record OpenSshKeyParts
     /// <summary>Padding of any length: 1, 2, 3 and so on.</summary>
     public static byte[] Counting(int length) => [.. Enumerable.Range(1, length).Select(i => (byte)i)];
 
-    // An mpint (RFC 4251): two's complement, big-endian, in as few bytes as it takes, and none for 0.
-    private static byte[] Mpint(BigInteger value) => value.IsZero ? [] : value.ToByteArray(isUnsigned: false, isBigEndian: true);
+    /// <summary>An mpint (RFC 4251): two's complement, big-endian, in as few bytes as it takes, and none for 0.</summary>
+    public static byte[] Mpint(BigInteger value) => value.IsZero ? [] : value.ToByteArray(isUnsigned: false, isBigEndian: true);
 
-    private static byte[] Field(byte[] value) => [.. UInt32((uint)value.Length), .. value];
+    /// <summary>A field of the SSH wire format: its length, then its bytes.</summary>
+    public static byte[] Field(byte[] value) => [.. UInt32((uint)value.Length), .. value];
 
     private static byte[] UInt32(uint value)
     {

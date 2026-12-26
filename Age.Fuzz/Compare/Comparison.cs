@@ -51,6 +51,7 @@ internal static class Comparisons
         ["read"] = new((repo, random) => new AgeFiles(repo, random).Next, AgeFiles.KnownDifferences),
         ["written"] = new((repo, random) => new WrittenFiles(repo, random).Next, []),
         ["ssh"] = new((repo, random) => new SshKeyFiles(repo, random).Next, SshKeyFiles.KnownDifferences),
+        ["sshpub"] = new((repo, random) => new SshPublicKeys(repo, random).Next, SshPublicKeys.KnownDifferences),
     };
 
     public static int Run(string[] args)

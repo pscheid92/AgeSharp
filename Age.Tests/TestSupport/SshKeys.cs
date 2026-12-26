@@ -35,6 +35,16 @@ internal static class SshKeys
         return (RsaPrivateCrtKeyParameters)generator.GenerateKeyPair().Private;
     }
 
+    /// <summary>The RSA key of these primes, or of two numbers that are none, and this public exponent, 65537 unless asked otherwise.</summary>
+    public static RsaPrivateCrtKeyParameters RsaKey(Org.BouncyCastle.Math.BigInteger p, Org.BouncyCastle.Math.BigInteger q, Org.BouncyCastle.Math.BigInteger? exponent = null)
+    {
+        var e = exponent ?? Org.BouncyCastle.Math.BigInteger.ValueOf(65537);
+        var (pMinusOne, qMinusOne) = (p.Subtract(Org.BouncyCastle.Math.BigInteger.One), q.Subtract(Org.BouncyCastle.Math.BigInteger.One));
+        var d = e.ModInverse(pMinusOne.Multiply(qMinusOne));
+
+        return new RsaPrivateCrtKeyParameters(p.Multiply(q), e, d, p, q, d.Mod(pMinusOne), d.Mod(qMinusOne), q.ModInverse(p));
+    }
+
     /// <summary>
     /// An odd number of exactly <paramref name="bits"/> bits with no prime factor below 1000:
     /// as large as a test needs, found at once, and one BouncyCastle accepts as an RSA modulus
@@ -89,19 +99,23 @@ internal static class SshKeys
         return pem.Append("-----END OPENSSH PRIVATE KEY-----\n").ToString();
     }
 
-    private static byte[] RsaPublicWire(RsaKeyParameters key)
+    // A private key's Exponent is d; its public exponent has a name of its own.
+    private static byte[] RsaPublicWire(RsaKeyParameters key) =>
+        RsaPublicWire(Mpint(key is RsaPrivateCrtKeyParameters crt ? crt.PublicExponent : key.Exponent), Mpint(key.Modulus));
+
+    /// <summary>An ssh-rsa public key in SSH wire format, with these bytes for its exponent and its modulus.</summary>
+    public static byte[] RsaPublicWire(byte[] exponent, byte[] modulus)
     {
         var wire = new MemoryStream();
         WriteString(wire, "ssh-rsa"u8);
-        // A private key's Exponent is d; its public exponent has a name of its own.
-        WriteMpint(wire, key is RsaPrivateCrtKeyParameters crt ? crt.PublicExponent : key.Exponent);
-        WriteMpint(wire, key.Modulus);
+        WriteString(wire, exponent);
+        WriteString(wire, modulus);
         return wire.ToArray();
     }
 
     // An mpint (RFC 4251): two's complement, big-endian, with no more bytes than it needs.
-    private static void WriteMpint(Stream stream, Org.BouncyCastle.Math.BigInteger value) =>
-        WriteString(stream, value.SignValue == 0 ? [] : value.ToByteArray());
+    private static byte[] Mpint(Org.BouncyCastle.Math.BigInteger value) =>
+        value.SignValue == 0 ? [] : value.ToByteArray();
 
     private static void WriteString(Stream stream, ReadOnlySpan<byte> value)
     {

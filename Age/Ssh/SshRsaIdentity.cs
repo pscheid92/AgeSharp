@@ -93,15 +93,13 @@ public sealed class SshRsaIdentity : IIdentityWithRecipient, IDisposable
         var oaep = new OaepEncoding(new RsaBlindedEngine(), new Sha256Digest(), new Sha256Digest(), Encoding.ASCII.GetBytes(AgeProtocol.SshRsaOaepLabel));
         oaep.Init(false, _privateKey);
 
+        // Whatever goes wrong is no match, as in go-age: the tag is short, so the stanza may be for
+        // another key. BouncyCastle throws the last two for a key whose primes are none.
         try
         {
             return oaep.ProcessBlock(stanza.Body.ToArray(), 0, stanza.Body.Length);
         }
-        catch (InvalidCipherTextException)
-        {
-            return null;
-        }
-        catch (DataLengthException)
+        catch (Exception ex) when (ex is CryptoException or InvalidOperationException or ArithmeticException)
         {
             return null;
         }

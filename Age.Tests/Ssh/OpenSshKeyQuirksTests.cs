@@ -1,4 +1,5 @@
 using AgeSharp;
+using AgeSharp.Ssh.Keys;
 using Xunit;
 
 namespace Age.Tests.Ssh;
@@ -49,6 +50,35 @@ public class OpenSshKeyQuirksTests
 
         Assert.Equal(Plaintext, Decrypt(ciphertext, SshIdentity.Parse(Key(quirky), NeverAsked)));
         Assert.Equal(Plaintext, Decrypt(ciphertext, SshIdentity.Parse(Key(quirky), Key(plain + ".pub"), NeverAsked)));
+    }
+
+    // Zeros besides the one that the modulus needs. The tag of the key's stanzas does not count them,
+    // and neither does the fingerprint that ssh-keygen shows.
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(0, 1)]
+    [InlineData(10, 10)]
+    public void AnRsaPublicKeyWithMoreZerosThanItNeeds_IsThePlainKey(int beforeExponent, int beforeModulus)
+    {
+        var recipient = SshRsaRecipient.Parse(RsaPublicKeyWithZeros(beforeExponent, beforeModulus));
+
+        Assert.Equal(SshRsaRecipient.Parse(Key("rsa_plain.pub")).ToString(), recipient.ToString());
+        Assert.Equal(Plaintext, Decrypt(Encrypt(recipient), SshIdentity.Parse(Key("rsa_plain"))));
+    }
+
+    [SkippableFact]
+    public void Interop_AgeEncryptsToAnRsaPublicKeyWithMoreZerosThanItNeeds_ThePlainKeyDecrypts()
+    {
+        Skip.IfNot(AgeCli.Available, "age CLI not found on PATH");
+        var ciphertext = AgeCli.Encrypt(Plaintext, false, RsaPublicKeyWithZeros(1, 10));
+
+        Assert.Equal(Plaintext, Decrypt(ciphertext, SshIdentity.Parse(Key("rsa_plain"))));
+    }
+
+    private static string RsaPublicKeyWithZeros(int beforeExponent, int beforeModulus)
+    {
+        var numbers = OpenSshKeyParts.Read(PemBlock.Read(Key("rsa_plain")).Content).Key;
+        return $"ssh-rsa {Convert.ToBase64String(SshKeys.RsaPublicWire([.. new byte[beforeExponent], .. numbers[1]], [.. new byte[beforeModulus], .. numbers[0]]))}";
     }
 
     // Changed like these, the files are refused, by OpenSSH and go-age too.

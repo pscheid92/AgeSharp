@@ -63,7 +63,7 @@ both about the same generated files, and reports where they answer differently. 
 it must be on `PATH` (`go install -C tools/go-age-oracle .`).
 
 ```sh
-make compare                                                                  # 20,000 inputs for each of the three
+make compare                                                                  # 20,000 inputs for each of the four
 make compare COMPARE_CASES=200000                                             # more
 dotnet run -c Release --project Age.Fuzz -- compare --cases 50000 --seed 7 ssh   # one of them
 dotnet run -c Release --project Age.Fuzz -- replay compare /path/to/ssh-1.json   # a saved difference
@@ -74,18 +74,19 @@ dotnet run -c Release --project Age.Fuzz -- replay compare /path/to/ssh-1.json  
 | `read` | Age files with nothing wrong, or with one part wrong: a stanza, the header's text, the payload or the armor. A wrong header has the right MAC, and wrong chunks are sealed with the right key, so nothing else gives a reason to refuse them | Whether the file opens, and its plaintext |
 | `written` | Files that AgeSharp writes, in each of its seven ways, to every kind of recipient that go-age has a key for | The plaintext, which must be the one encrypted |
 | `ssh` | SSH private key files, with small changes to the text around the key, to the DER inside it, or to the parts of an OpenSSH file | Whether it is a key, protected or not, and its public key |
+| `sshpub` | SSH public keys as lines of text: `ssh-rsa` keys of other numbers, and keys with small changes to their bytes or to the text around them, often with a good key in the next line | Whether there is a key, and which |
 
 It prints how often both read a kind of input and how often both refuse it. If they never both
 read one, that counts as a problem: such inputs test nothing.
 
-The differences that are known, with their reasons, are in `Compare/AgeFiles.cs` and
-`Compare/SshKeyFiles.cs`. The comparison counts them, and also reports one that does not come up
-any more. It exits 1 for any other difference, and saves an example of each kind as a `.json`,
-which `replay` takes, and a `.txt` with both answers.
+The differences that are known, with their reasons, are in `Compare/AgeFiles.cs`,
+`Compare/SshKeyFiles.cs` and `Compare/SshPublicKeys.cs`. The comparison counts them, and also
+reports one that does not come up any more. It exits 1 for any other difference, and saves an
+example of each kind as a `.json`, which `replay` takes, and a `.txt` with both answers.
 
-Before this was checked in, 14 bugs were planted in the library one at a time, such as a header MAC
+Before these were checked in, 19 bugs were planted in the library one at a time, such as a header MAC
 that is not checked, or a full last chunk that is not marked as the last. Runs of the default size
-reported all 14.
+reported all 19.
 
 ## Seeds
 

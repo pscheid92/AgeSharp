@@ -8,7 +8,7 @@ namespace Age.Fuzz;
 internal abstract record Answer
 {
     /// <summary>It reads the input.</summary>
-    /// <param name="Found">What it finds: a file's plaintext, for which its hash stands, or a key file's public key.</param>
+    /// <param name="Found">What it finds: a file's plaintext, for which its hash stands, or an SSH key's public key.</param>
     /// <param name="IsProtected">Whether a key file needs a passphrase. Then the key found is the one the file names.</param>
     internal sealed record Reads(string Found, bool IsProtected = false) : Answer
     {
@@ -46,7 +46,12 @@ internal abstract record Answer
     {
         try
         {
-            return question.Op == "ssh-identity" ? OfKeyFile(question.Input!) : OfFile(question.File!, question.Identities!);
+            return question.Op switch
+            {
+                "ssh-identity" => OfKeyFile(question.Input!),
+                "ssh-recipient" => OfPublicKey(question.Input!),
+                _ => OfFile(question.File!, question.Identities!),
+            };
         }
         catch (Exception ex)
         {
@@ -105,6 +110,31 @@ internal abstract record Answer
         {
             return Refusal(ex);
         }
+    }
+
+    // Each type of SSH key has a parser, which refuses the other type. What is read must encrypt.
+    private static Answer OfPublicKey(string text)
+    {
+        IRecipient recipient;
+
+        try
+        {
+            recipient = SshEd25519Recipient.Parse(text);
+        }
+        catch (FormatException)
+        {
+            try
+            {
+                recipient = SshRsaRecipient.Parse(text);
+            }
+            catch (FormatException ex)
+            {
+                return Refusal(ex);
+            }
+        }
+
+        new Recipients(recipient).Encrypt("x"u8);
+        return new Reads(recipient.ToString()!);
     }
 
     private static Refuses Refusal(Exception ex) => new($"{ex.GetType().Name}: {ex.Message}");

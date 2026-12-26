@@ -42,7 +42,7 @@ recipients, HPKE, encrypted identity files, and the SSH recipients and identitie
 
 ## What survives
 
-In a run on macOS, 164 changes survive, each because it makes no difference that a test could see.
+In a run on macOS, 163 changes survive, each because it makes no difference that a test could see.
 In a report, compare a file's *Undetected* with the number after its name here.
 
 The reasons:
@@ -278,7 +278,7 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 
 - *secret*: `ZeroMemory(bytes);` removed
 
-**`Ssh/Keys/SshKeyParser.cs`** (15)
+**`Ssh/Keys/SshKeyParser.cs`** (14)
 
 - *cannot happen*: `candidate.IndexOfAny(FieldSeparators) < 0` → `candidate.IndexOfAny(FieldSeparators) <= 0`
 - *two checks*: `i == line.Length ? …` → `false ? …`
@@ -293,4 +293,3 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *two checks*: `qInv.CompareTo(p) < 0` → `qInv.CompareTo(p) <= 0`
 - *two checks*: `value.SignValue > 0` → `value.SignValue >= 0`
 - *two checks*: `value.CompareTo(modulus) < 0` → `value.CompareTo(modulus) <= 0`
-- *two checks*: `rest.Length < 4` → `rest.Length <= 4`

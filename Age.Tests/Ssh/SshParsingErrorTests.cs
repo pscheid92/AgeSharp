@@ -37,6 +37,16 @@ public class SshParsingErrorTests
         ["rsa type, ed25519 key"] = ($"ssh-rsa {Convert.ToBase64String(Ed25519Wire)}", "authorized_keys line says ssh-rsa, but its key data is ssh-ed25519"),
         ["ed25519 type, ecdsa key"] = ($"ssh-ed25519 {Wire(EcdsaP256())}", "authorized_keys line says ssh-ed25519, but its key data is another key type"),
         ["rsa under 2048 bits"] = ($"ssh-rsa {Wire(Rsa1024)}", "RSA key must be at least 2048 bits, got 1024"),
+        ["rsa key cut off in a length"] = (RsaLine([0, 0]), "invalid ssh-rsa public key: truncated"),
+        ["rsa key cut off in a number"] = (RsaLine([0, 0, 0, 9, 1]), "invalid ssh-rsa public key: truncated"),
+        ["rsa key with an exponent of no bytes"] = (RsaLine([0, 0, 0, 0, 0, 0, 0, 1, 1]), "invalid ssh-rsa key: incorrect public exponent"),
+        ["rsa key with a modulus of no bytes"] = (RsaLine([0, 0, 0, 1, 3, 0, 0, 0, 0]), "invalid ssh-rsa public key: Not a valid RSA modulus"),
+        ["rsa key with a byte after it"] = ($"ssh-rsa {Convert.ToBase64String([.. OpenSshPublicKeyUtilities.EncodePublicKey(Rsa2048.Public), 0])}", "invalid ssh-rsa public key: trailing data"),
+
+        // go-age reads these two. It cannot encrypt to the first, and the owner of the second cannot
+        // decrypt what it encrypts to that.
+        ["rsa key with an even modulus"] = (RsaPublicKey(Modulus2048.Add(Org.BouncyCastle.Math.BigInteger.One)), "invalid ssh-rsa public key: RSA modulus is even"),
+        ["rsa key with a negative modulus"] = (RsaPublicKey(Modulus2048.Negate()), "invalid ssh-rsa public key: Not a valid RSA modulus"),
         ["garbage key data"] = ("ssh-ed25519 AAAA", "invalid ssh-ed25519 public key: "),
         ["truncated key data"] = ($"ssh-ed25519 {Convert.ToBase64String(Ed25519Wire[..^10])}", "invalid ssh-ed25519 public key: "),
         ["key data cut off in its type"] = ($"ssh-ed25519 {Convert.ToBase64String(Ed25519Wire[..10])}", "invalid ssh-ed25519 public key: "),
@@ -47,6 +57,11 @@ public class SshParsingErrorTests
     };
 
     public static TheoryData<string> MalformedPublicKeys => [.. MalformedLines.Keys];
+
+    private static Org.BouncyCastle.Math.BigInteger Modulus2048 => ((RsaKeyParameters)Rsa2048.Public).Modulus;
+
+    // An ssh-rsa key with these bytes after its type.
+    private static string RsaLine(byte[] numbers) => $"ssh-rsa {Convert.ToBase64String([.. Field("ssh-rsa"u8.ToArray()), .. numbers])}";
 
     [Theory]
     [MemberData(nameof(MalformedPublicKeys))]
@@ -216,7 +231,8 @@ public class SshParsingErrorTests
         { "second prime 1", key => With(key, Q, 1), PartsOfDifferentKeys },
         { "a prime of another key", key => With(key, Q, key[Q] + 2), PartsOfDifferentKeys },
         { "the same prime twice", key => With(key, Q, key[P]), PartsOfDifferentKeys },
-        { "the square of a prime", key => [key[P] * key[P], key[E], Inverse(key[E], key[P] - 1), key[Iqmp], key[P], key[P]], "invalid ssh-rsa private key: Numbers not relatively prime" },
+        { "the square of a prime", key => [key[P] * key[P], key[E], Inverse(key[E], key[P] - 1), key[Iqmp], key[P], key[P]], "invalid ssh-rsa private key: its primes are too close to each other" },
+        { "three times a prime, and that prime", key => [3 * key[P] * key[P], key[E], Inverse(key[E], (3 * key[P] - 1) * (key[P] - 1)), key[Iqmp], 3 * key[P], key[P]], "invalid ssh-rsa private key: Numbers not relatively prime" },
         // Consistent keys Go's ssh package still refuses (x/crypto ssh/keys.go): with a public
         // exponent of 1, RSA leaves the padded file key as it is, readable without the key.
         { "public exponent 1, private exponent 1", key => [key[N], 1, 1, key[Iqmp], key[P], key[Q]], IncorrectExponent },
@@ -313,9 +329,8 @@ public class SshParsingErrorTests
     public void ParseSshRecipient_RsaWithAForbiddenExponent_ThrowsFormatException(string why, uint exponent, string message)
     {
         _ = why;
-        var modulus = ((RsaKeyParameters)Rsa2048.Public).Modulus;
 
-        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(RsaPublicKey(modulus, exponent)));
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(RsaPublicKey(Modulus2048, exponent)));
 
         // Go's words, not BouncyCastle's ("RSA publicExponent is even"), which got there first once.
         Assert.Contains(message, ex.Message);
@@ -326,7 +341,7 @@ public class SshParsingErrorTests
     [InlineData(3)]
     [InlineData((1 << 24) - 1)]
     public void ParseSshRecipient_RsaWithAnExponentAtTheLimit_IsRead(uint exponent) =>
-        Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(RsaPublicKey(((RsaKeyParameters)Rsa2048.Public).Modulus, exponent)));
+        Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(RsaPublicKey(Modulus2048, exponent)));
 
     // x/crypto ssh, parseRSA: "ssh: rsa modulus too large" past 16384 bits, the largest key
     // ssh-keygen makes. Both sides of the line, so the limit is neither off nor off by one.
@@ -370,6 +385,18 @@ public class SshParsingErrorTests
     [Fact]
     public void ParseSshRecipient_RsaModulusThatIsPrime_IsRead() =>
         Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(RsaPublicKey(SshKeys.Prime2048)));
+
+    // BouncyCastle also looks for prime factors up to 743. go-age does not, and encrypts to such a key.
+    [Fact]
+    public void ParseSshRecipient_RsaModulusWithASmallPrimeFactor_IsRead()
+    {
+        var modulus = SshKeys.NoSmallFactors(2047).Multiply(Org.BouncyCastle.Math.BigInteger.Three);
+
+        var recipient = Assert.IsType<SshRsaRecipient>(Recipients.ParseOne(RsaPublicKey(modulus)));
+
+        Assert.Equal(RsaPublicKey(modulus), recipient.ToString());
+        Assert.NotEmpty(new Recipients(recipient).Encrypt("x"u8));
+    }
 
     private static readonly Dictionary<string, string> RsaPems = new()
     {
@@ -468,21 +495,6 @@ public class SshParsingErrorTests
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(pem));
 
         Assert.Equal(PartsOfDifferentKeys, ex.Message);
-    }
-
-    // An ssh-rsa key cut off in a length field or in the number after it, or with an empty
-    // exponent, is refused as BouncyCastle reports it.
-    [Theory]
-    [InlineData(new byte[] { 0, 0 })]
-    [InlineData(new byte[] { 0, 0, 0, 9, 1 })]
-    [InlineData(new byte[] { 0, 0, 0, 0, 0, 0, 0, 1, 1 })]
-    public void ParseSshRecipient_RsaCutOff_KeepsBouncyCastlesError(byte[] after)
-    {
-        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. after];
-
-        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne($"ssh-rsa {Convert.ToBase64String(wire)}"));
-
-        Assert.StartsWith("invalid ssh-rsa public key", ex.Message);
     }
 
     // In a private key, an exponent RSA cannot have is refused in Go's words as well.

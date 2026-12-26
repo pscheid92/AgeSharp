@@ -114,6 +114,9 @@ Compared with preview.7, for the parts of the API that carried over.
   documented (was BouncyCastle's `SecurityUtilityException`).
 - The SSH identities' `Recipient` throws `ObjectDisposedException` after `Dispose`, as the
   interface says.
+- An RSA identity whose primes are not prime, as in a damaged key file, matches no file, as any
+  identity that isn't the file's. Decrypting with it was an `InvalidOperationException` or an
+  `ArithmeticException` of BouncyCastle's.
 
 **Error messages**
 - Text that an error repeats from a file, a key or a plugin is quoted and cut to a length,
@@ -168,6 +171,8 @@ Compared with preview.7, for the parts of the API that carried over.
   either. BouncyCastle makes it since 2.7.0 (preview.5), each time it builds a key: a public key
   of 16384 bits took ten seconds to read, and a private key of 4096 bits 0.6. A public key whose
   modulus is prime was refused, and is now read.
+- An `ssh-rsa` public key is also read if its modulus has a small prime factor, or if a number in
+  it has more zeros before it than it needs. Both were refused.
 - A line that says `ssh-rsa` or `ssh-ed25519` but holds another type of key is refused before its
   numbers are checked, which took seconds for a large DSA key.
 - An SSH private key of a type age does not read is refused before its numbers are checked, which
@@ -182,13 +187,15 @@ Compared with preview.7, for the parts of the API that carried over.
   bytes is no match rather than an error.
 - An SSH RSA identity under 2048 bits has a `Recipient` (the property threw
   `ArgumentException`); encrypting to it is an `AgeException`. A passphrase-protected one
-  now parses and decrypts; it was refused when read.
+  now parses and decrypts; it was refused when read, as go-age still refuses it.
 - SSH private keys that go-age refuses are refused when parsed, with a `FormatException`:
   - PKCS#1 DER under the `OPENSSH PRIVATE KEY` label, which is what BouncyCastle writes
     for RSA.
   - An Ed25519 private key field of other than 64 bytes.
   - In an unprotected OpenSSH file, options for a KDF when it names none.
   - An RSA private exponent that is not below the modulus.
+  - An RSA key whose primes are too close to each other, or whose private exponent is too small,
+    for it to be safe.
   - In PKCS#1 or PKCS#8, an exponent above 2^31 − 1, or CRT values that do not belong to
     the key, as Go refuses them since 1.24; and any encoding but DER.
   - In PKCS#8, an RSA or Ed25519 key under another algorithm's name, such as RSA-PSS, and an

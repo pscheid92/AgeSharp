@@ -25,6 +25,8 @@ public class SshKeysGoAgeRefusesTests
     private const string WrongCrtValues = "invalid ssh-rsa private key: its CRT values do not belong to it";
     private const string PrimeTooLarge = "invalid ssh-rsa private key: prime too large";
     private const string PartsOfDifferentKeys = "invalid ssh-rsa private key: its parts do not belong together";
+    private const string PrimesTooClose = "invalid ssh-rsa private key: its primes are too close to each other";
+    private const string PrivateExponentTooSmall = "invalid ssh-rsa private key: its private exponent is too small";
     private const string AnotherType = "unsupported SSH key type: only ssh-ed25519 and ssh-rsa keys work with age";
     internal const string NoPemBlock =
         "invalid PEM: a key file's -----BEGIN and -----END lines must each stand on a line of their own and name the same label, with only base64 between them";
@@ -66,6 +68,13 @@ public class SshKeysGoAgeRefusesTests
 
             // Go: "input overflows the modulus size". The exponent does what the key's own does.
             ["PKCS#1 with a private exponent that is not below the modulus"] = (Pkcs1Pem(WithALargerPrivateExponent(rsa)), PartsOfDifferentKeys),
+
+            // "|p - q| too small" and "d too small": the public key can be enough to compute the private one.
+            ["PKCS#1 with primes that differ by 10 bits"] = (Pkcs1Pem(WithPrimesBelow2To110(21, 533)), PrimesTooClose),
+            ["PKCS#1 with the same primes the other way round"] = (Pkcs1Pem(WithPrimesBelow2To110(533, 21)), PrimesTooClose),
+            ["an OpenSSH key with primes that differ by 10 bits"] = (SshKeys.RsaOpenSshPem(WithPrimesBelow2To110(21, 533)), PrimesTooClose),
+            ["PKCS#1 with a private exponent of 11 bits"] = (Pkcs1Pem(WithPrivateExponent(2039)), PrivateExponentTooSmall),
+            ["an OpenSSH key with a private exponent of 11 bits"] = (SshKeys.RsaOpenSshPem(WithPrivateExponent(2039)), PrivateExponentTooSmall),
 
             // ParsePKCS8PrivateKey reads the PKCS#1 inside with ParsePKCS1PrivateKey.
             ["PKCS#8 with a wrong d mod p-1"] = (Pkcs8Pem(PkcsObjectIdentifiers.RsaEncryption, Pkcs1(rsa, dp: rsa.DP.Subtract(BigInteger.Two))), WrongCrtValues),
@@ -155,6 +164,36 @@ public class SshKeysGoAgeRefusesTests
         Assert.IsType<SshEd25519Identity>(SshIdentity.Parse(Ed25519Pem));
     }
 
+    // Keys that differ from refused ones by a bit.
+    private static readonly Dictionary<string, RsaPrivateCrtKeyParameters> WithinTheLimits = new()
+    {
+        ["primes that differ by 11 bits"] = WithPrimesBelow2To110(21, 1121),
+        ["the same primes the other way round"] = WithPrimesBelow2To110(1121, 21),
+        ["a private exponent of 12 bits"] = WithPrivateExponent(2053),
+    };
+
+    public static TheoryData<string> KeysWithinTheLimits => [.. WithinTheLimits.Keys];
+
+    [Theory]
+    [MemberData(nameof(KeysWithinTheLimits))]
+    public void AKeyJustWithinGoAgesLimits_IsRead(string what)
+    {
+        Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(Pkcs1Pem(WithinTheLimits[what])));
+        Assert.IsType<SshRsaIdentity>(SshIdentity.Parse(SshKeys.RsaOpenSshPem(WithinTheLimits[what])));
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(KeysWithinTheLimits))]
+    public void Interop_AKeyJustWithinTheLimits_IsReadByGoAge(string what)
+    {
+        Skip.IfNot(AgeCli.Available, "age CLI not found on PATH");
+        var ciphertext = AgeCli.Encrypt("x"u8.ToArray(), armored: false, X25519Identity.Generate().Recipient.ToString());
+
+        var ex = Assert.Throws<InvalidOperationException>(() => AgeCli.Decrypt(Pkcs1Pem(WithinTheLimits[what]), ciphertext));
+
+        Assert.Contains("no identity matched", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     // An OpenSSH key file states q^-1 mod p and no other CRT value, and Go and OpenSSH ignore
     // it, so a wrong one does not stop the key from being read.
     [Fact]
@@ -197,6 +236,14 @@ public class SshKeysGoAgeRefusesTests
 
         return new RsaPrivateCrtKeyParameters(n, e, e.ModInverse(n.Subtract(one)), first ? one : n, first ? n : one, one, one, one);
     }
+
+    // Go's limits go by the size of n. Here it has 220 bits, so the primes must differ by more than 10.
+    private static RsaPrivateCrtKeyParameters WithPrimesBelow2To110(int first, int second) =>
+        SshKeys.RsaKey(BigInteger.Two.Pow(110).Subtract(BigInteger.ValueOf(first)), BigInteger.Two.Pow(110).Subtract(BigInteger.ValueOf(second)));
+
+    // And here 22, so the private exponent must have more than 11. The public one is what goes with it.
+    private static RsaPrivateCrtKeyParameters WithPrivateExponent(int d) =>
+        SshKeys.RsaKey(BigInteger.ValueOf(1151), BigInteger.ValueOf(1933), BigInteger.ValueOf(d).ModInverse(BigInteger.ValueOf(1150 * 1932)));
 
     private static RsaPrivateCrtKeyParameters WithALargerPrivateExponent(RsaPrivateCrtKeyParameters key) =>
         new(key.Modulus, key.PublicExponent, key.Exponent.Add(key.P.Subtract(BigInteger.One).Multiply(key.Q.Subtract(BigInteger.One))),

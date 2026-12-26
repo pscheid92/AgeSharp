@@ -102,7 +102,7 @@ func answer(r request) (verdict, error) {
 		case *agessh.RSARecipient:
 			keyType = "ssh-rsa"
 		}
-		return of(nil, map[string]string{"type": keyType}), nil
+		return of(nil, map[string]string{"type": keyType, "public-key": fmt.Sprint(rec)}), nil
 	case "ssh-identity":
 		id, err := agessh.ParseIdentity([]byte(r.Input))
 		var missing *ssh.PassphraseMissingError

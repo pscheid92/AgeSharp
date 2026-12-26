@@ -97,6 +97,7 @@ public class GoAgeParsingTests
         ("escaped-quote-options-before", k => "command=\"echo \\\"a b\\\"\" " + k),
         ("leading-quote-options-before", k => "\"a b\" " + k),
         ("tab-separated", k => k.IndexOf(' ') is var i and >= 0 ? k[..i] + "\t" + k[(i + 1)..] : k),
+        ("no-break-space-after-the-first-space", k => k.IndexOf(' ') is var i and >= 0 ? k.Insert(i + 1, "\u00a0") : k),
     ];
 
     // An ECDSA key, which go-age reads as a key and then refuses, and AgeSharp refuses.
@@ -115,21 +116,33 @@ public class GoAgeParsingTests
         yield return ("private key after a public key line", $"{keys["ssh-ed25519-public"]}\n{keys["ssh-ed25519-private"]}");
         yield return ("ssh-rsa key with a prime modulus", RsaLine(65537, SshKeys.Prime2048.ToByteArray()));
 
+        // Numbers with more zeros before them than they need, and a modulus that no key generator makes.
+        var modulus2048 = SshKeys.NoSmallFactors(2048);
+        yield return ("ssh-rsa key with a zero before its exponent", RsaLine([0, 1, 0, 1], modulus2048.ToByteArray()));
+        yield return ("ssh-rsa key with two zeros before its modulus", RsaLine([1, 0, 1], [0, .. modulus2048.ToByteArray()]));
+        yield return ("ssh-rsa key with a modulus that 3 divides", RsaLine(65537, SshKeys.NoSmallFactors(2047).Multiply(Org.BouncyCastle.Math.BigInteger.Three).ToByteArray()));
+
         // Keys that are refused, alone and before a good key: whether the refusal ends the
         // search or the next line is read is go-age's to say.
         var good = keys["ssh-ed25519-public"];
         var ed25519Wire = Convert.FromBase64String(good.Split(' ')[1]);
-        var modulus2048 = SshKeys.NoSmallFactors(2048).ToByteArray();
         (string Name, string Line)[] refused =
         [
             ("truncated ssh-ed25519 key", $"ssh-ed25519 {Convert.ToBase64String(ed25519Wire[..^10])}"),
             ("truncated ecdsa key", $"ecdsa-sha2-nistp256 {Convert.ToBase64String(Convert.FromBase64String(EcdsaPublicKey.Split(' ')[1])[..^10])}"),
-            ("ssh-rsa key with an even exponent", RsaLine(65538, modulus2048)),
-            ("ssh-rsa key with an exponent over 24 bits", RsaLine((1 << 24) + 1, modulus2048)),
+            ("ssh-rsa key with an even exponent", RsaLine(65538, modulus2048.ToByteArray())),
+            ("ssh-rsa key with an exponent over 24 bits", RsaLine((1 << 24) + 1, modulus2048.ToByteArray())),
+            ("ssh-rsa key with a byte after it", RsaLine([1, 0, 1], modulus2048.ToByteArray(), 0)),
             ("ssh-rsa key of 16385 bits", RsaLine(65537, SshKeys.NoSmallFactors(16385).ToByteArray())),
             ("ssh-rsa key of 1024 bits", RsaLine(65537, SshKeys.NoSmallFactors(1024).ToByteArray())),
             ("ssh-dss stub", "ssh-dss AAAAB3NzaC1kc3MAAAAA"),
             ("ssh-rsa type over ssh-ed25519 key data", $"ssh-rsa {good.Split(' ')[1]}"),
+            (EvenModulus, RsaLine(65537, modulus2048.Add(Org.BouncyCastle.Math.BigInteger.One).ToByteArray())),
+            (NegativeModulus, RsaLine(65537, modulus2048.Negate().ToByteArray())),
+            // 2 is no y of a point on the curve, and 33 bytes are one too many.
+            ("ssh-ed25519 key that is no point", $"ssh-ed25519 {Convert.ToBase64String([.. ed25519Wire[..^32], 2, .. new byte[31]])}"),
+            ("ssh-ed25519 key of 33 bytes", $"ssh-ed25519 {Convert.ToBase64String([.. ed25519Wire[..^33], 33, .. ed25519Wire[^32..], 0])}"),
+            ("ssh-ed25519 key with a byte after it", $"ssh-ed25519 {Convert.ToBase64String([.. ed25519Wire, 0])}"),
         ];
 
         foreach (var (name, line) in refused.Concat(DsaKeys()))
@@ -194,6 +207,8 @@ public class GoAgeParsingTests
         ("header that says it is encrypted", k => k.Insert(k.IndexOf('\n') + 1, "Proc-Type: 4,ENCRYPTED\n\n")),
     ];
 
+    private const string EvenModulus = "ssh-rsa key with an even modulus";
+    private const string NegativeModulus = "ssh-rsa key with a negative modulus";
     private const string Pkcs1Version1 = "ssh-rsa private key in pkcs#1, version 1";
     private static readonly string RsaPkcs1 = SshKeys.RsaPem();
     private static readonly string RsaPkcs8 = SshKeys.RsaPkcs8Pem();
@@ -236,11 +251,11 @@ public class GoAgeParsingTests
         return $"ssh-dss {Convert.ToBase64String(wire)}";
     }
 
-    private static string RsaLine(long exponent, byte[] modulus)
-    {
-        byte[] wire = [.. Field("ssh-rsa"u8.ToArray()), .. Field(new System.Numerics.BigInteger(exponent).ToByteArray(isBigEndian: true)), .. Field(modulus)];
-        return $"ssh-rsa {Convert.ToBase64String(wire)}";
-    }
+    private static string RsaLine(long exponent, byte[] modulus) =>
+        RsaLine(new System.Numerics.BigInteger(exponent).ToByteArray(isBigEndian: true), modulus);
+
+    private static string RsaLine(byte[] exponent, byte[] modulus, params byte[] after) =>
+        $"ssh-rsa {Convert.ToBase64String([.. SshKeys.RsaPublicWire(exponent, modulus), .. after])}";
 
     // An SSH wire field: its length, big-endian, then its bytes.
     private static byte[] Field(byte[] value)
@@ -339,8 +354,14 @@ public class GoAgeParsingTests
     {
         [("SshIdentity.Parse(pem)", Pkcs1Version1)] = (Kind.Deliberate, MoreThanTwoPrimes),
         [("SshIdentity.Parse(pem, passphrase)", Pkcs1Version1)] = (Kind.Deliberate, MoreThanTwoPrimes),
+        [("SshRsaRecipient.Parse", EvenModulus)] = (Kind.Deliberate, CannotEncrypt),
+        [("SshRsaRecipient.Parse", $"{EvenModulus}, then ssh-ed25519 key")] = (Kind.Deliberate, CannotEncrypt),
+        [("SshRsaRecipient.Parse", NegativeModulus)] = (Kind.Deliberate, CannotBeDecrypted),
+        [("SshRsaRecipient.Parse", $"{NegativeModulus}, then ssh-ed25519 key")] = (Kind.Deliberate, CannotBeDecrypted),
     };
 
+    private const string CannotEncrypt = "go-age reads the key, and then cannot encrypt to it";
+    private const string CannotBeDecrypted = "go-age reads the key, and its owner cannot decrypt what is encrypted to it";
     private const string MoreThanTwoPrimes =
         "version 1 is for RSA keys of more than two primes, which AgeSharp does not read; Go reads a key of two primes with either version";
 
