@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using AgeSharp;
 using AgeSharp.Crypto.Encodings;
 using AgeSharp.Plugins.Protocol;
+using Org.BouncyCastle.Crypto.Parameters;
 using Xunit;
+using BigInteger = Org.BouncyCastle.Math.BigInteger;
 
 namespace Age.Tests.Errors;
 
@@ -152,8 +154,8 @@ public class DocumentedExceptionsTests
         Assert.Equal("RSA key must be at least 2048 bits, got 1024", ex.Message);
     }
 
-    // A passphrase-protected key is no different: it used to be refused when it was read, so a
-    // file made for it long ago could not be opened at all.
+    // A passphrase-protected key is no different here. go-age refuses it when it is read, as AgeSharp
+    // once did, so that a file made for it long ago cannot be opened at all.
     [Fact]
     public void ASmallProtectedRsaIdentity_Decrypts_AndRefusesToWrap()
     {
@@ -187,6 +189,45 @@ public class DocumentedExceptionsTests
         Assert.Equal(fileKey, unwrapped);
         Assert.Equal(1, asked);
     }
+
+    // --- an RSA key whose primes are none opens nothing -----------------------------------------
+
+    // A key file does not say so. go-age finds out about the first prime when it reads the key, which
+    // takes more than a second for the largest ones, and about the second when it decrypts: that is no
+    // match, as every RSA decryption that fails. BouncyCastle finds out in two ways: the result is
+    // wrong, or the random number it blinds with has a factor in common with the modulus. If that is
+    // made of small primes, one number in seven has.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 100)]
+    public void AnRsaIdentityWhosePrimesAreNone_MatchesNoFile(bool ofSmallPrimes, int times)
+    {
+        using var identity = SshIdentity.Parse(SshKeys.RsaOpenSshPem(ofSmallPrimes ? OfSmallPrimes : WithAWrongSecondPrime)) as SshRsaIdentity;
+        var file = new Recipients(identity!.Recipient).Encrypt("x"u8);
+
+        for (; times > 0; times--)
+            Assert.Throws<NoIdentityMatchException>(() => new Identities(identity).Decrypt(file));
+    }
+
+    [SkippableFact]
+    public void Interop_AnRsaIdentityWithAWrongSecondPrime_MatchesNoFileInGoAgeEither()
+    {
+        Skip.IfNot(AgeCli.Available, "age CLI not found on PATH");
+        var file = AgeCli.Encrypt("x"u8.ToArray(), armored: false, SshKeys.RsaAuthorizedKey(WithAWrongSecondPrime));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => AgeCli.Decrypt(SshKeys.RsaOpenSshPem(WithAWrongSecondPrime), file));
+
+        Assert.Contains("no identity matched", ex.Message, StringComparison.Ordinal);
+    }
+
+    private static readonly RsaPrivateCrtKeyParameters WithAWrongSecondPrime = SshKeys.RsaKey(SshKeys.NewRsaKey().P, SshKeys.NoSmallFactors(1025));
+
+    // Of primes that BouncyCastle, which looks for smaller ones, does not find.
+    private static readonly RsaPrivateCrtKeyParameters OfSmallPrimes = SshKeys.RsaKey(ProductOfPrimes(751, 1481), ProductOfPrimes(1483, 2207));
+
+    private static BigInteger ProductOfPrimes(int from, int to) =>
+        Enumerable.Range(from, to - from + 1).Where(n => Enumerable.Range(2, n - 2).All(d => n % d != 0))
+            .Aggregate(BigInteger.One, (product, prime) => product.Multiply(BigInteger.ValueOf(prime)));
 
     // --- a plugin's mistake is the plugin's -----------------------------------------------------
 

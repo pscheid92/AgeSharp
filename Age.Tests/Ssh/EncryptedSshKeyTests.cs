@@ -279,6 +279,22 @@ public class EncryptedSshKeyTests
         }
     }
 
+    // It finds its stanzas by the tag of the public key in its file, which does not count those zeros.
+    [Fact]
+    public void ItsRsaPublicKeyWithMoreZerosThanItNeeds_IsTheSameKey()
+    {
+        var blob = BlobOf(Key("rsa_aes256ctr"));
+        var numbers = OpenSshKeyParts.Read(PemBlock.Read(Key("rsa_plain")).Content).Key;
+        var publicKey = SshKeys.RsaPublicWire([0, .. numbers[1]], [0, .. numbers[0]]);
+        var pem = Pem(ReplacePublicKey(blob, [0, 0, (byte)(publicKey.Length >> 8), (byte)publicKey.Length, .. publicKey]));
+        var plain = SshRsaRecipient.Parse(Key("rsa_plain.pub"));
+
+        using var identity = SshIdentity.Parse(pem, Key("rsa_plain.pub"), () => Passphrase.ToCharArray()) as EncryptedSshIdentity;
+
+        Assert.Equal(plain.ToString(), identity!.Recipient.ToString());
+        Assert.Equal(Plaintext, Decrypt(Encrypt(plain), identity));
+    }
+
     [Fact]
     public void AKeyDamagedInItsEncryptedSection_IsRefused()
     {

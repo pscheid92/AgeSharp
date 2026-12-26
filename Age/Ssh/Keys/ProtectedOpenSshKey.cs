@@ -38,11 +38,12 @@ internal sealed class ProtectedOpenSshKey : IProtectedSshKey
     private readonly string? _whyItCannotBeDecrypted;
 
     /// <summary>The key in <paramref name="file"/>, with nothing decrypted yet.</summary>
+    /// <exception cref="FormatException">Its public key is malformed, or of a type age does not read.</exception>
     public ProtectedOpenSshKey(OpenSshKeyFile file)
     {
         _blob = file.Content.ToArray();
         _cipher = Printable(file.Cipher);
-        PublicKey = file.PublicKey.ToArray();
+        PublicKey = SshKeyParser.ParsePublicKey(file.PublicKey).wireBytes;
         _whyItCannotBeDecrypted = WhyItCannotBeDecrypted(_cipher, file.Kdf, file.KdfOptions);
     }
 

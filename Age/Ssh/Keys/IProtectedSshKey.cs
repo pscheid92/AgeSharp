@@ -10,7 +10,7 @@ namespace AgeSharp.Ssh.Keys;
 /// </summary>
 internal interface IProtectedSshKey
 {
-    /// <summary>The public key in SSH wire format.</summary>
+    /// <summary>The public key in SSH wire format, as SSH writes it, however the file does.</summary>
     byte[] PublicKey { get; }
 
     /// <summary>

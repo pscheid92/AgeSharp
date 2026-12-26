@@ -21,11 +21,12 @@ internal static class SshKeyParser
     /// <c>ssh.ParseAuthorizedKey</c> reads it for go-age: blank lines and <c>#</c> comment lines
     /// are passed over, a line may start with an options field, and the first line that holds a
     /// key is read; lines after it are ignored. Returns (keyType, wireBytes, publicKeyParameter);
-    /// wireBytes is the raw SSH wire format bytes (the base64-decoded key field).
+    /// wireBytes is the key in SSH wire format as SSH writes it, however the line does.
     /// </summary>
     /// <exception cref="FormatException">
-    /// No line holds a key: the error of the last line tried, unless the text holds a secret key,
-    /// which the error then does not repeat (see <see cref="KeyText.RefusedSshPublicKey"/>).
+    /// No line holds a key, or AgeSharp refuses the first that does: the error of that line, or of
+    /// the last one tried, unless the text holds a secret key, which the error then does not repeat
+    /// (see <see cref="KeyText.RefusedSshPublicKey"/>).
     /// </exception>
     public static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParsePublicKey(string authorizedKeys)
     {
@@ -50,9 +51,7 @@ internal static class SshKeyParser
                 }
                 catch (KeyLineRefusedException ex)
                 {
-                    // The key go-age would read, refused: no later line is tried. Callers see a
-                    // plain FormatException, as from any other line.
-                    throw KeyText.RefusedSshPublicKey(authorizedKeys, new FormatException(ex.Message));
+                    throw KeyText.RefusedSshPublicKey(authorizedKeys, ex.Refusal);
                 }
                 catch (FormatException ex) when (ReferenceEquals(candidate, line))
                 {
@@ -69,6 +68,11 @@ internal static class SshKeyParser
         throw KeyText.RefusedSshPublicKey(authorizedKeys,
             lastError ?? new FormatException("invalid authorized_keys line: expected a key type and a key"));
     }
+
+    /// <summary>Parses an SSH public key in SSH wire format. Returns the same as for a line of text.</summary>
+    /// <exception cref="FormatException">It is malformed, or of a type age does not read.</exception>
+    public static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParsePublicKey(ReadOnlySpan<byte> wireBytes) =>
+        ParseKeyData(KeyTypeOfWireBytes(wireBytes), wireBytes.ToArray());
 
     private static readonly char[] FieldSeparators = [' ', '\t'];
 
@@ -95,17 +99,20 @@ internal static class SshKeyParser
     }
 
     /// <summary>
-    /// The line holds a well-formed key of a type age does not read. go-age reads such a line as
-    /// the key and then refuses it, so the search ends there rather than at a later line.
+    /// The line holds a key that x/crypto reads and AgeSharp refuses. It is the one go-age takes,
+    /// so the search ends there rather than at a later line.
     /// </summary>
-    private sealed class KeyLineRefusedException(string message) : FormatException(message);
+    private sealed class KeyLineRefusedException(FormatException refusal) : Exception
+    {
+        public FormatException Refusal => refusal;
+    }
 
     // One "type key [comment]" line: the key type, then the base64 key, then anything.
     private static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParseKeyLine(string line)
     {
         var typeEnd = line.IndexOfAny(FieldSeparators);
         var keyType = line[..typeEnd];
-        var rest = line[typeEnd..].TrimStart(FieldSeparators);
+        var rest = line[typeEnd..].Trim();
         var keyEnd = rest.IndexOfAny(FieldSeparators);
         var keyField = keyEnd < 0 ? rest : rest[..keyEnd];
 
@@ -119,37 +126,50 @@ internal static class SshKeyParser
             throw new FormatException("invalid base64 in authorized_keys line", ex);
         }
 
-        // A key of a type age does not read: go-age reads the line as the key, if x/crypto can,
-        // and then refuses it, so the search ends. A malformed key passes to the next line.
-        if (keyType != "ssh-ed25519" && keyType != "ssh-rsa")
+        try
         {
-            var message = $"unsupported SSH key type: {UntrustedText.Quote(keyType)}";
-            throw IsWellFormedKeyOfType(wireBytes, keyType) ? new KeyLineRefusedException(message) : new FormatException(message);
+            return keyType is "ssh-ed25519" or "ssh-rsa"
+                ? ParseKeyData(keyType, wireBytes)
+                : throw new FormatException($"unsupported SSH key type: {UntrustedText.Quote(keyType)}");
         }
-
-        return ParseKeyData(keyType, wireBytes);
+        catch (FormatException ex) when (IsWellFormedKeyOfType(wireBytes, keyType))
+        {
+            throw new KeyLineRefusedException(ex);
+        }
     }
 
-    // Whether the key data is a DSA key x/crypto reads or an ECDSA key BouncyCastle reads, of the
-    // type the line names. x/crypto reads some more (security keys), which then count as malformed.
+    // Whether x/crypto reads the key data as a key of the type the line names. For ECDSA keys
+    // BouncyCastle answers. x/crypto reads some more types (security keys), which count as malformed.
     private static bool IsWellFormedKeyOfType(byte[] wireBytes, string keyType)
     {
         if (KeyTypeOfWireBytesOrNull(wireBytes) != keyType)
             return false;
 
-        if (keyType == "ssh-dss")
-            return IsDsaKey(wireBytes);
-
         try
         {
-            OpenSshPublicKeyUtilities.ParsePublicKey(wireBytes);
-            return true;
+            switch (keyType)
+            {
+                case "ssh-dss":
+                    return IsDsaKey(wireBytes);
+                case "ssh-ed25519":
+                    return IsEd25519Key(wireBytes);
+                case "ssh-rsa":
+                    ReadRsaNumbers(wireBytes);
+                    return true;
+                default:
+                    OpenSshPublicKeyUtilities.ParsePublicKey(wireBytes);
+                    return true;
+            }
         }
         catch (Exception)
         {
             return false;
         }
     }
+
+    // By x/crypto's rules (parseED25519), which do not ask that the bytes are a point on the curve.
+    private static bool IsEd25519Key(ReadOnlySpan<byte> wireBytes) =>
+        TryReadString(ref wireBytes, out _) && TryReadString(ref wireBytes, out var key) && key.Length == 32 && wireBytes.IsEmpty;
 
     // By x/crypto's rules (parseDSA), for the one size of DSA key SSH has. BouncyCastle reads any
     // size and raises y to the power of q: ten seconds for a line of 5 kB, and more for a longer one.
@@ -165,29 +185,39 @@ internal static class SshKeyParser
     private static (string keyType, byte[] wireBytes, AsymmetricKeyParameter publicKey) ParseKeyData(string keyType, byte[] wireBytes)
     {
         // The line names its type twice, in the first field and inside the key data. Callers
-        // dispatch on the first and cast what BouncyCastle makes of the second, so they must
-        // agree. Compared first, so that BouncyCastle is given no type age does not read.
+        // dispatch on the first and cast what is made of the second, so they must agree.
+        // Compared first, so that BouncyCastle is given no type age does not read.
         if (KeyTypeOfWireBytesOrNull(wireBytes) is { } dataType && dataType != keyType)
             throw new FormatException($"authorized_keys line says {keyType}, but its key data is {(dataType is "ssh-ed25519" or "ssh-rsa" ? dataType : "another key type")}");
 
-        AsymmetricKeyParameter publicKey;
+        if (keyType != "ssh-rsa")
+            return (keyType, wireBytes, FromBouncyCastle(() => OpenSshPublicKeyUtilities.ParsePublicKey(wireBytes), $"invalid {keyType} public key"));
 
-        try
-        {
-            publicKey = FromBouncyCastle(() => OpenSshPublicKeyUtilities.ParsePublicKey(wireBytes), $"invalid {keyType} public key");
-        }
-        catch (FormatException) when (RsaNumbersInWire(wireBytes) is { } numbers)
-        {
-            // BouncyCastle refuses some exponents (an even one) before AgeSharp's checks see
-            // them; they say why in Go's words, and anything else keeps BouncyCastle's error.
-            CheckRsaPublicNumbers(numbers.N, numbers.E);
-            throw;
-        }
+        var (n, e) = ReadRsaNumbers(wireBytes);
 
-        if (publicKey is RsaKeyParameters rsa)
-            CheckRsaPublicNumbers(rsa.Modulus, rsa.Exponent);
+        // BouncyCastle also looks for prime factors up to 743, which go-age does not. What is left
+        // for it to refuse is an even modulus, to which go-age cannot encrypt either, and one that
+        // is not positive.
+        var publicKey = FromBouncyCastle(
+            () => Properties.WithThreadProperty(Properties.RsaAllowUnsafeModulus, "true", () => new RsaKeyParameters(false, n, e)),
+            "invalid ssh-rsa public key");
 
-        return (keyType, wireBytes, publicKey);
+        // go-age takes the key's tag over the key written without the zeros it does not need.
+        return (keyType, OpenSshPublicKeyUtilities.EncodePublicKey(publicKey), publicKey);
+    }
+
+    // By x/crypto's rules (parseRSA). BouncyCastle's own reader refuses a number with more zeros
+    // before it than it needs.
+    private static (BigInteger N, BigInteger E) ReadRsaNumbers(ReadOnlySpan<byte> wireBytes)
+    {
+        if (!TryReadString(ref wireBytes, out _) || !TryReadNumber(ref wireBytes, out var e) || !TryReadNumber(ref wireBytes, out var n))
+            throw new FormatException("invalid ssh-rsa public key: truncated");
+
+        if (!wireBytes.IsEmpty)
+            throw new FormatException("invalid ssh-rsa public key: trailing data");
+
+        CheckRsaPublicNumbers(n, e);
+        return (n, e);
     }
 
     private const string OpenSshLabel = "OPENSSH PRIVATE KEY";
@@ -411,7 +441,13 @@ internal static class SshKeyParser
     /// and nothing in the format ties them together, so a damaged or tampered file parses.
     /// BouncyCastle would decrypt with what it was given and fail, if at all, with an error of
     /// its own. As Go does (rsa.PrivateKey.Validate and Precompute) the key must satisfy
-    /// n = p·q, d &lt; n, and e·d ≡ 1 modulo p−1 and q−1.
+    /// n = p·q, d &lt; n, and e·d ≡ 1 modulo p−1 and q−1. Nor may p and q be close to each other,
+    /// or d small, as that can make the public key enough to compute the private one.
+    /// <para>
+    /// Go also finds out if p is no prime, which takes it more than a second for the largest keys.
+    /// Here a key whose p or q is none is read, and matches no file. A key with a prime up to 743,
+    /// which Go reads, is refused by BouncyCastle.
+    /// </para>
     /// <para>
     /// The CRT values of an OpenSSH key file are ignored, as Go ignores them. Those of
     /// a PKCS#1 or PKCS#8 key must be right, as Go has required since 1.24 (x509's
@@ -445,6 +481,12 @@ internal static class SshKeyParser
                                             && qInv.SignValue > 0 && qInv.CompareTo(p) < 0 && qInv.Multiply(q).Mod(p).Equals(one)))
             throw new FormatException("invalid ssh-rsa private key: its CRT values do not belong to it");
 
+        if (p.Subtract(q).Abs().BitLength <= n.BitLength / 2 - 100)
+            throw new FormatException("invalid ssh-rsa private key: its primes are too close to each other");
+
+        if (d.BitLength <= n.BitLength / 2)
+            throw new FormatException("invalid ssh-rsa private key: its private exponent is too small");
+
         return new RsaPrivateCrtKeyParameters(n, e, d, p, q, d.Mod(pMinusOne), d.Mod(qMinusOne), q.ModInverse(p));
 
         bool IsCrtExponent(BigInteger value, BigInteger modulus) =>
@@ -473,21 +515,10 @@ internal static class SshKeyParser
         new("passphrase-protected SSH keys in encrypted PKCS#8 are not supported; " +
             "convert the key to the OpenSSH format with ssh-keygen -p");
 
-    // The public numbers of an ssh-rsa key in SSH wire format (its type, e, then n), or null
-    // when it is not one or cannot be read that far.
-    private static (BigInteger N, BigInteger E)? RsaNumbersInWire(byte[] wire)
-    {
-        ReadOnlySpan<byte> rest = wire;
-
-        return TryReadString(ref rest, out var type) && type.SequenceEqual("ssh-rsa"u8)
-               && TryReadNumber(ref rest, out var e) && TryReadNumber(ref rest, out var n)
-            ? (n, e)
-            : null;
-    }
-
+    // An mpint: two's complement, as BigInteger reads it too, and no bytes at all for 0.
     private static bool TryReadNumber(ref ReadOnlySpan<byte> rest, [NotNullWhen(true)] out BigInteger? value)
     {
-        value = TryReadString(ref rest, out var bytes) ? new BigInteger(bytes.ToArray()) : null;
+        value = !TryReadString(ref rest, out var bytes) ? null : bytes.IsEmpty ? BigInteger.Zero : new BigInteger(bytes.ToArray());
         return value is not null;
     }
 
@@ -500,7 +531,7 @@ internal static class SshKeyParser
 
         var length = BinaryPrimitives.ReadUInt32BigEndian(rest);
 
-        if (length == 0 || length > rest.Length - 4)
+        if (length > rest.Length - 4)
             return false;
 
         value = rest.Slice(4, (int)length);

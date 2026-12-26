@@ -45,6 +45,7 @@ internal sealed class SshKeyFiles
     private readonly Random _random;
     private readonly (string Format, string Label, string Text)[] _files;
     private readonly OpenSshKeyParts _ed25519, _rsa;
+    private readonly byte[] _rsaPublicKeyWithZeros;
 
     public SshKeyFiles(string repo, Random random)
     {
@@ -57,6 +58,7 @@ internal sealed class SshKeyFiles
 
         _ed25519 = Parts(PemBlock.Read(TestKey("ed25519_plain")).Content);
         _rsa = Parts(PemBlock.Read(TestKey("rsa_plain")).Content);
+        _rsaPublicKeyWithZeros = [.. OpenSshKeyParts.Field("ssh-rsa"u8.ToArray()), .. OpenSshKeyParts.Field([0, .. _rsa.Key[1]]), .. OpenSshKeyParts.Field([0, .. _rsa.Key[0]])];
 
         _files =
         [
@@ -96,8 +98,7 @@ internal sealed class SshKeyFiles
     private static Case Ask(string kind, string text) => new(kind, new GoAgeOracle.Question("ssh-identity", text));
 
     // One or two parts of the file. All of the lengths are right, and so is the padding, unless that is changed.
-    // The public key is another one or none: AgeSharp refuses some ssh-rsa public keys that go-age reads, such
-    // as one with a zero before its modulus, and that is not what is compared here.
+    // The public key is another one, one with more zeros than it needs, or none: SshPublicKeys has more of them.
     private OpenSshKeyParts AlterParts(OpenSshKeyParts file)
     {
         for (var changes = _random.Next(1, 3); changes > 0; changes--)
@@ -107,7 +108,7 @@ internal sealed class SshKeyFiles
                 1 => file with { Kdf = _random.Pick("", "None", "bcrypt") },
                 2 => file with { KdfOptions = _random.Pick<byte[]>([0], [0, 0, 0, 1, 1, 0, 0, 0, 16]) },
                 3 => file with { KeyCount = _random.Pick(0u, 2u, uint.MaxValue) },
-                4 => file with { PublicKey = _random.Pick(_ed25519.PublicKey, _rsa.PublicKey, [], [1]) },
+                4 => file with { PublicKey = _random.Pick(_ed25519.PublicKey, _rsa.PublicKey, _rsaPublicKeyWithZeros, [], [1]) },
                 5 => file with { CheckValues = _random.Pick((0u, 0u), (7u, 8u)) },
                 6 => file with { KeyType = _random.Pick("", "ssh-rsa", "ssh-ed25519", "ssh-ed25519 ", "ssh-dss") },
                 7 => file with { Comment = _random.Pick<byte[]?>(null, [], [1], [1, 2, 3, 4, 5, 6, 7, 8]) },

@@ -28,13 +28,11 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     {
         _protectedKey = protectedKey;
         _passphrase = passphrase;
-        _keyType = SshKeyParser.KeyTypeOfWireBytes(protectedKey.PublicKey);
-        _tag = SshKeyParser.ComputeTag(protectedKey.PublicKey);
+        (_keyType, var wireBytes, var publicKey) = SshKeyParser.ParsePublicKey(protectedKey.PublicKey);
+        _tag = SshKeyParser.ComputeTag(wireBytes);
 
-        var (_, wireBytes, publicKey) = SshKeyParser.ParsePublicKey($"{_keyType} {Convert.ToBase64String(protectedKey.PublicKey)}");
-
-        // An identity's recipient, so an RSA key of any size has one, as SshRsaIdentity's has:
-        // go-age decrypts with a small RSA key, protected or not, and refuses only to wrap to it.
+        // An identity's recipient, so an RSA key of any size has one, as SshRsaIdentity's has, and
+        // refuses only to wrap. go-age reads no protected RSA key under 2048 bits.
         _recipient = publicKey is Ed25519PublicKeyParameters ed25519
             ? SshEd25519Recipient.From(wireBytes, ed25519)
             : new SshRsaRecipient((RsaKeyParameters)publicKey, wireBytes);
