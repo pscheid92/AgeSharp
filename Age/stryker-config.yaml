@@ -35,4 +35,5 @@ stryker-config:
     - Crypto/Encodings/Base64Unpadded.cs
     - Format/Armor/*.cs
     - Ssh/Keys/PemBlock.cs
+    - Ssh/Keys/OpenSshKeyFile.cs
     - Ssh/Keys/SshKeyParser.cs

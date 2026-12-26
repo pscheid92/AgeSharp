@@ -68,38 +68,14 @@ internal static class SshKeys
     /// for an RSA key, which neither OpenSSH nor go-age reads under this label.
     /// <see cref="SshKeysTests"/> checks that ssh-keygen reads what this writes.
     /// </remarks>
-    public static string RsaOpenSshPem(RsaPrivateCrtKeyParameters key, string comment = "test")
-    {
-        var checkValue = new byte[4];
-        System.Security.Cryptography.RandomNumberGenerator.Fill(checkValue);
-
-        var section = new MemoryStream();
-        section.Write(checkValue);
-        section.Write(checkValue);
-        WriteString(section, "ssh-rsa"u8);
-        WriteMpint(section, key.Modulus);
-        WriteMpint(section, key.PublicExponent);
-        WriteMpint(section, key.Exponent);
-        WriteMpint(section, key.QInv);
-        WriteMpint(section, key.P);
-        WriteMpint(section, key.Q);
-        WriteString(section, Encoding.UTF8.GetBytes(comment));
-
-        // Padded to the cipher's block size, 8 for "none", with 1, 2, 3...
-        for (byte pad = 1; section.Length % 8 != 0; pad++)
-            section.WriteByte(pad);
-
-        var blob = new MemoryStream();
-        blob.Write("openssh-key-v1\0"u8);
-        WriteString(blob, "none"u8);
-        WriteString(blob, "none"u8);
-        WriteString(blob, []);
-        WriteUInt32(blob, 1);
-        WriteString(blob, RsaPublicWire(key));
-        WriteString(blob, section.ToArray());
-
-        return OpenSshPem(blob.ToArray());
-    }
+    public static string RsaOpenSshPem(RsaPrivateCrtKeyParameters key, string comment = "test") =>
+        OpenSshPem(new OpenSshKeyParts
+        {
+            PublicKey = RsaPublicWire(key),
+            KeyType = "ssh-rsa",
+            Numbers = [.. new[] { key.Modulus, key.PublicExponent, key.Exponent, key.QInv, key.P, key.Q }.Select(number => new System.Numerics.BigInteger(number.ToByteArray(), isBigEndian: true))],
+            Comment = Encoding.UTF8.GetBytes(comment),
+        }.ToContent());
 
     /// <summary>A blob under the OpenSSH label, wrapped at 70 characters as ssh-keygen wraps it.</summary>
     public static string OpenSshPem(byte[] blob)

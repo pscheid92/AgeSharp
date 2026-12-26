@@ -6,10 +6,10 @@ namespace Age.Tests.Ssh;
 /// <summary>
 /// Unprotected OpenSSH keys that ssh-keygen would not write but OpenSSH and go-age read:
 /// padding longer than a block (PuTTYgen pads 1–16 bytes), a comment ending in a byte that
-/// looks like padding, and numbers with a redundant leading zero. BouncyCastle's reader refuses
-/// them; AgeSharp then reads them with SSH.NET, as it reads protected keys. The fixtures are
+/// looks like padding, and numbers with a redundant leading zero. The fixtures are
 /// <c>ed25519_plain</c> and <c>rsa_plain</c> rewritten; each one is checked with
-/// <c>ssh-keygen -y</c>, and go-age decrypts with it.
+/// <c>ssh-keygen -y</c>, and go-age decrypts with it. <see cref="MalformedOpenSshKeyTests"/> has
+/// files that OpenSSH refuses.
 /// </summary>
 public class OpenSshKeyQuirksTests
 {
@@ -51,12 +51,11 @@ public class OpenSshKeyQuirksTests
         Assert.Equal(Plaintext, Decrypt(ciphertext, SshIdentity.Parse(Key(quirky), Key(plain + ".pub"), NeverAsked)));
     }
 
-    // What OpenSSH refuses stays refused: SSH.NET is only asked about what BouncyCastle
-    // refuses, and is no laxer than OpenSSH about these. The message is BouncyCastle's.
+    // Changed like these, the files are refused, by OpenSSH and go-age too.
     [Theory]
-    [InlineData("ed25519_plain_padding_zeros", "trailing data")]
-    [InlineData("ed25519_plain_check_mismatch", "check values")]
-    [InlineData("ed25519_plain_two_keys", "multiple keys")]
+    [InlineData("ed25519_plain_padding_zeros", "its padding is not 1, 2, 3")]
+    [InlineData("ed25519_plain_check_mismatch", "check values differ")]
+    [InlineData("ed25519_plain_two_keys", "exactly one key, got 2")]
     public void AKeyOpenSshRefuses_IsRefused(string key, string because)
     {
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(Key(key)));
@@ -64,16 +63,13 @@ public class OpenSshKeyQuirksTests
         Assert.Contains(because, ex.Message);
     }
 
-    // A key only SSH.NET reads gets the checks a key BouncyCastle reads gets: here n is not p·q
-    // (q changed in a key with redundant leading zeros). Where SSH.NET hands RSA keys to the
-    // platform at once (Linux, Windows), the platform refuses it and SSH.NET reads nothing, so
-    // BouncyCastle's error is reported; on macOS SSH.NET reads it, and the RSA checks refuse it.
+    // With redundant leading zeros too, the numbers must make an RSA key: here n is not p·q.
     [Fact]
-    public void AKeyOnlySshNetReads_StillGetsTheRsaChecks()
+    public void AnRsaKeyWhoseNumbersDoNotBelongTogether_IsRefused()
     {
         var ex = Assert.Throws<FormatException>(() => SshIdentity.Parse(Key("rsa_plain_leading_zeros_unsound")));
 
-        Assert.True(ex.Message.Contains("do not belong together") || ex.Message.Contains("Unnecessary leading bytes"), ex.Message);
+        Assert.Contains("do not belong together", ex.Message);
     }
 
     [Fact]

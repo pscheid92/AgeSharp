@@ -25,7 +25,7 @@ internal sealed class Inputs
     private const string Pin = "4711-0815-2342";
 
     // The tests' key files that the cases read. Nothing in the text of a protected one is secret.
-    private static readonly string[] UnprotectedSshKeys = ["ed25519_plain", "ed25519_plain_padding_full_block", "rsa_plain", "rsa_plain_leading_zeros"];
+    private static readonly string[] UnprotectedSshKeys = ["ed25519_plain", "rsa_plain"];
     private static readonly string[] ProtectedSshKeys = ["ed25519_aes256ctr", "rsa_aes256ctr", "rsa_legacy_pem"];
     private static readonly string[] SshPublicKeys = ["ed25519_plain.pub", "rsa_plain.pub"];
 

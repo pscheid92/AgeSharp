@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Org.BouncyCastle.Crypto;
@@ -13,10 +12,9 @@ namespace AgeSharp.Ssh.Keys;
 /// passphrase with bcrypt_pbkdf.
 /// </summary>
 /// <remarks>
-/// The container is read here, without the passphrase, for what age needs before it asks for
-/// one: the public key. Decrypting is left to SSH.NET, which implements bcrypt_pbkdf and the
-/// ciphers OpenSSH protects keys with; neither .NET nor BouncyCastle has bcrypt_pbkdf. What
-/// SSH.NET returns is then held to the same standard as an unprotected key.
+/// Decrypting is left to SSH.NET, which implements bcrypt_pbkdf and the ciphers OpenSSH protects
+/// keys with; neither .NET nor BouncyCastle has bcrypt_pbkdf. What SSH.NET returns is then held
+/// to the same standard as an unprotected key.
 /// </remarks>
 internal sealed class ProtectedOpenSshKey : IProtectedSshKey
 {
@@ -25,8 +23,6 @@ internal sealed class ProtectedOpenSshKey : IProtectedSshKey
     // package, and so go-age, applies — some fifteen seconds of work on a current laptop, not
     // the months a hostile file could ask for.
     private const uint MaxRounds = 1 << 11;
-
-    private static ReadOnlySpan<byte> Magic => "openssh-key-v1\0"u8;
 
     // The ciphers SSH.NET decrypts OpenSSH keys with.
     private static readonly HashSet<string> Ciphers =
@@ -41,57 +37,17 @@ internal sealed class ProtectedOpenSshKey : IProtectedSshKey
     private readonly string _cipher;
     private readonly string? _whyItCannotBeDecrypted;
 
-    private ProtectedOpenSshKey(byte[] blob, string cipher, byte[] publicKey, string? whyItCannotBeDecrypted)
+    /// <summary>The key in <paramref name="file"/>, with nothing decrypted yet.</summary>
+    public ProtectedOpenSshKey(OpenSshKeyFile file)
     {
-        _blob = blob;
-        _cipher = cipher;
-        PublicKey = publicKey;
-        _whyItCannotBeDecrypted = whyItCannotBeDecrypted;
+        _blob = file.Content.ToArray();
+        _cipher = Printable(file.Cipher);
+        PublicKey = file.PublicKey.ToArray();
+        _whyItCannotBeDecrypted = WhyItCannotBeDecrypted(_cipher, file.Kdf, file.KdfOptions);
     }
 
     /// <summary>The public key in SSH wire format, readable without the passphrase.</summary>
     public byte[] PublicKey { get; }
-
-    /// <summary>
-    /// Whether a key blob names a cipher other than "none". The cipher is the first field after
-    /// the magic, so this is decidable before anything encrypted is touched. A blob too short to
-    /// say is left for the parser to reject as malformed.
-    /// </summary>
-    public static bool IsProtected(ReadOnlySpan<byte> blob)
-    {
-        if (!blob.StartsWith(Magic) || blob.Length < Magic.Length + 4)
-            return false;
-
-        var cipherLength = BinaryPrimitives.ReadUInt32BigEndian(blob[Magic.Length..]);
-        var cipher = blob[(Magic.Length + 4)..];
-
-        return cipherLength <= (uint)cipher.Length && !cipher[..(int)cipherLength].SequenceEqual("none"u8);
-    }
-
-    /// <summary>Reads the container, without decrypting anything.</summary>
-    /// <exception cref="FormatException">The blob is malformed or not passphrase-protected.</exception>
-    public static ProtectedOpenSshKey Parse(ReadOnlySpan<byte> blob)
-    {
-        if (!blob.StartsWith(Magic))
-            throw new FormatException("invalid OpenSSH private key: missing openssh-key-v1 magic");
-
-        var rest = blob[Magic.Length..];
-        var cipherName = ReadString(ref rest);
-        var kdfName = ReadString(ref rest);
-        var kdfOptions = ReadString(ref rest);
-        var keyCount = ReadUInt32(ref rest);
-        var publicKey = ReadString(ref rest);
-        ReadString(ref rest); // the encrypted section
-
-        if (cipherName.SequenceEqual("none"u8))
-            throw new FormatException("the SSH private key is not passphrase-protected");
-
-        if (keyCount != 1)
-            throw new FormatException($"an OpenSSH private key file must hold exactly one key, got {keyCount}");
-
-        var cipher = Printable(cipherName);
-        return new ProtectedOpenSshKey(blob.ToArray(), cipher, publicKey.ToArray(), WhyItCannotBeDecrypted(cipher, kdfName, kdfOptions));
-    }
 
     /// <summary>
     /// Why this library cannot decrypt a key protected like this, or null if it can: the
@@ -111,8 +67,8 @@ internal sealed class ProtectedOpenSshKey : IProtectedSshKey
 
         try
         {
-            var salt = ReadString(ref kdfOptions);
-            var rounds = ReadUInt32(ref kdfOptions);
+            var salt = OpenSshKeyFile.ReadString(ref kdfOptions);
+            var rounds = OpenSshKeyFile.ReadUInt32(ref kdfOptions);
 
             if (salt.IsEmpty || rounds == 0 || !kdfOptions.IsEmpty)
                 return "invalid OpenSSH private key: malformed bcrypt options";
@@ -196,28 +152,6 @@ internal sealed class ProtectedOpenSshKey : IProtectedSshKey
 
         using (file)
             return SshNetKeys.From(file.Key, openSshFormat: true);
-    }
-
-    private static ReadOnlySpan<byte> ReadString(ref ReadOnlySpan<byte> rest)
-    {
-        var length = ReadUInt32(ref rest);
-
-        if (length > (uint)rest.Length)
-            throw new FormatException("invalid OpenSSH private key: truncated");
-
-        var value = rest[..(int)length];
-        rest = rest[(int)length..];
-        return value;
-    }
-
-    private static uint ReadUInt32(ref ReadOnlySpan<byte> rest)
-    {
-        if (rest.Length < 4)
-            throw new FormatException("invalid OpenSSH private key: truncated");
-
-        var value = BinaryPrimitives.ReadUInt32BigEndian(rest);
-        rest = rest[4..];
-        return value;
     }
 
     // The name comes from the file and ends up in an error message, possibly on a terminal.
