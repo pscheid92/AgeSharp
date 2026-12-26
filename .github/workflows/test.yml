@@ -274,3 +274,19 @@ jobs:
         run: |
           dotnet pack Age/Age.csproj -c Release -o ./nupkg
           ls ./nupkg/*.nupkg ./nupkg/*.snupkg
+
+      # As someone new would, by the README: its command in a new project, then its first example.
+      - name: Use the package
+        run: |
+          packed="$PWD/nupkg"
+          install=$(grep '^dotnet add package AgeSharp' README.md)
+          example=$(awk '/^```csharp$/ { inside = 1; next } inside && /^```$/ { exit } inside' README.md)
+
+          mkdir "$RUNNER_TEMP/newcomer"
+          cd "$RUNNER_TEMP/newcomer"
+          dotnet new console
+          $install --source "$packed"
+          echo "$example" > Program.cs
+          echo 'Console.WriteLine(System.Text.Encoding.UTF8.GetString(decrypted.ToArray()));' >> Program.cs
+          dotnet run | tee output.txt
+          grep -x 'Hello, age!' output.txt
