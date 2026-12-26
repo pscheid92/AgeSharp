@@ -18,9 +18,17 @@ jobs:
 
     runs-on: ${{ matrix.os }}
 
+    # Beside each version, the SHA-256 of its archives, as GitHub shows it for every file of a release.
+    # A new version needs new ones, in test-portable too.
     env:
       AGE_VERSION: "1.4.0"
+      AGE_SHA256_LINUX: "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
+      AGE_SHA256_MACOS: "4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876"
+      AGE_SHA256_WINDOWS: "127128b0b996b289f83515cf623665c720260cbfbb3546fbf5954e5f50b7b45f"
       RAGE_VERSION: "0.12.1"
+      RAGE_SHA256_LINUX: "c5d7ab41fbf1213590e89721fd2b8eb122e84518c155ce35866f1c5759a3a29f"
+      RAGE_SHA256_MACOS: "25478bfca7085c7bf59e9f552907d4d0f4635e8de501b0b3553949edef39053e"
+      RAGE_SHA256_WINDOWS: "da5b8111c8f097c7822df505ad504696e4891ff8adec06a39171f8d717590b2c"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +45,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/age.tar.gz" "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "$AGE_SHA256_LINUX  $RUNNER_TEMP/age.tar.gz" | shasum -a 256 --check
           tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
 
@@ -44,6 +53,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/age.tar.gz" "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-darwin-arm64.tar.gz"
+          echo "$AGE_SHA256_MACOS  $RUNNER_TEMP/age.tar.gz" | shasum -a 256 --check
           tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
 
@@ -53,6 +63,7 @@ jobs:
         run: |
           $url = "https://github.com/FiloSottile/age/releases/download/v$env:AGE_VERSION/age-v$env:AGE_VERSION-windows-amd64.zip"
           Invoke-WebRequest $url -MaximumRetryCount 5 -RetryIntervalSec 5 -OutFile "$env:RUNNER_TEMP\age.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP\age.zip").Hash -ne $env:AGE_SHA256_WINDOWS) { throw "age.zip has another SHA-256 than expected" }
           Expand-Archive "$env:RUNNER_TEMP\age.zip" -DestinationPath "$env:RUNNER_TEMP" -Force
           "$env:RUNNER_TEMP\age" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
@@ -64,6 +75,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/rage-dl"
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/rage.tar.gz" "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-x86_64-linux.tar.gz"
+          echo "$RAGE_SHA256_LINUX  $RUNNER_TEMP/rage.tar.gz" | shasum -a 256 --check
           tar -xzf "$RUNNER_TEMP/rage.tar.gz" -C "$RUNNER_TEMP/rage-dl"
           dirname "$(find "$RUNNER_TEMP/rage-dl" -type f -name rage | head -1)" >> "$GITHUB_PATH"
 
@@ -72,6 +84,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/rage-dl"
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/rage.tar.gz" "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-arm64-darwin.tar.gz"
+          echo "$RAGE_SHA256_MACOS  $RUNNER_TEMP/rage.tar.gz" | shasum -a 256 --check
           tar -xzf "$RUNNER_TEMP/rage.tar.gz" -C "$RUNNER_TEMP/rage-dl"
           dirname "$(find "$RUNNER_TEMP/rage-dl" -type f -name rage | head -1)" >> "$GITHUB_PATH"
 
@@ -81,6 +94,7 @@ jobs:
         run: |
           $url = "https://github.com/str4d/rage/releases/download/v$env:RAGE_VERSION/rage-v$env:RAGE_VERSION-x86_64-windows.zip"
           Invoke-WebRequest $url -MaximumRetryCount 5 -RetryIntervalSec 5 -OutFile "$env:RUNNER_TEMP\rage.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP\rage.zip").Hash -ne $env:RAGE_SHA256_WINDOWS) { throw "rage.zip has another SHA-256 than expected" }
           Expand-Archive "$env:RUNNER_TEMP\rage.zip" -DestinationPath "$env:RUNNER_TEMP\rage-dl" -Force
           $exe = Get-ChildItem "$env:RUNNER_TEMP\rage-dl" -Recurse -Filter rage.exe | Select-Object -First 1
           $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
@@ -157,7 +171,9 @@ jobs:
 
     env:
       AGE_VERSION: "1.4.0"
+      AGE_SHA256_LINUX: "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
       RAGE_VERSION: "0.12.1"
+      RAGE_SHA256_LINUX: "c5d7ab41fbf1213590e89721fd2b8eb122e84518c155ce35866f1c5759a3a29f"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,6 +186,7 @@ jobs:
       - name: Install age CLI
         run: |
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/age.tar.gz" "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "$AGE_SHA256_LINUX  $RUNNER_TEMP/age.tar.gz" | shasum -a 256 --check
           tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
 
@@ -177,6 +194,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/rage-dl"
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/rage.tar.gz" "https://github.com/str4d/rage/releases/download/v${RAGE_VERSION}/rage-v${RAGE_VERSION}-x86_64-linux.tar.gz"
+          echo "$RAGE_SHA256_LINUX  $RUNNER_TEMP/rage.tar.gz" | shasum -a 256 --check
           tar -xzf "$RUNNER_TEMP/rage.tar.gz" -C "$RUNNER_TEMP/rage-dl"
           dirname "$(find "$RUNNER_TEMP/rage-dl" -type f -name rage | head -1)" >> "$GITHUB_PATH"
 
