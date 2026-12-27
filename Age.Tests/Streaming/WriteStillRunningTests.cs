@@ -85,9 +85,11 @@ public class WriteStillRunningTests
             Assert.All(others, buffer => Assert.Equal(-1, buffer.AsSpan().IndexOfAnyExcept(Others)));
             Assert.Equal(-1, destination.Received.ToArray().AsSpan().IndexOf(RunOfOthers));
 
+            // A rented array may be longer, and the pool does not clear new ones: past a chunk, they can
+            // hold what is left of any dead object, another test's output among them.
             foreach (var buffer in destination.WrittenFrom)
                 for (var chunk = 0; chunk < Plaintext.Length; chunk += Chunk)
-                    Assert.Equal(-1, buffer.AsSpan().IndexOf(Plaintext.AsSpan(chunk, 16)));
+                    Assert.Equal(-1, buffer.AsSpan(0, Math.Min(buffer.Length, Chunk)).IndexOf(Plaintext.AsSpan(chunk, 16)));
         }
 
         Assert.True(at > 2, $"{write} waited {at - 1} times");
