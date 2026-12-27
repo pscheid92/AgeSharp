@@ -117,6 +117,13 @@ Compared with preview.7, for the parts of the API that carried over.
   mistakes that are found only when encrypting.
 - Disposing a key while another thread uses it ends that use in an `ObjectDisposedException`. The use
   could go on with the cleared key, and a post-quantum key's `Recipient` be that of an all-zero key.
+- Disposing the stream from `EncryptReader` or `DecryptReader` while a read of it still runs, as after
+  a timeout, ends that read in an `ObjectDisposedException`. Its buffers went back to .NET's shared
+  pool at once. Late data could then overwrite what something else in the process kept in them, and a
+  slow destination of `CopyTo` or `CopyToAsync` be sent it.
+- While a read of such a stream runs, beginning another or moving the position is an
+  `InvalidOperationException`. An asynchronous read waited for the running one, and a new position
+  was off by what that one read.
 - An `EncryptedIdentityFile` whose decrypted contents are not an identity file is
   `AgeFormatException` (was a raw `FormatException`).
 - A null argument to a `Parse` method or to `TryUnwrap` is an `ArgumentNullException`

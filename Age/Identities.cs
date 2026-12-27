@@ -282,6 +282,11 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// Armored input, and input that cannot seek, is read front to back. After a failed read
     /// such a stream fails every later read, since where the next chunk starts is then unknown.
     /// </para>
+    /// <para>
+    /// One read at a time: while one runs, beginning another or moving the position is an
+    /// <see cref="InvalidOperationException"/>. A read that you no longer wait for still runs. To end
+    /// it, cancel it.
+    /// </para>
     /// </remarks>
     /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
     /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
@@ -439,7 +444,7 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
     /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The file is malformed, cut short, or failed authentication.</exception>
-    /// <exception cref="InvalidOperationException"><paramref name="writeCiphertext"/> began an asynchronous write and did not wait for it.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="writeCiphertext"/> did not wait for one of its writes.</exception>
     public void Decrypt(Action<Stream> writeCiphertext, Stream plaintext, AgeDecryptOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(writeCiphertext);
@@ -460,7 +465,7 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
     /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
     /// <exception cref="AgeException">The file is malformed, cut short, or failed authentication.</exception>
-    /// <exception cref="InvalidOperationException"><paramref name="writeCiphertext"/> did not await one of its writes.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="writeCiphertext"/> did not wait for one of its writes.</exception>
     public async Task DecryptAsync(Func<Stream, CancellationToken, Task> writeCiphertext, Stream plaintext, AgeDecryptOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(writeCiphertext);

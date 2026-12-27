@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using AgeSharp.Crypto.Aead;
@@ -19,11 +18,9 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     private const int PlaintextBufferSize = StreamEncryption.ChunkSize;
 
     private State _state = State.Chunks;
-    private bool _disposed;
     private ExceptionDispatchInfo? _failure;
 
-    private readonly byte[] _ciphertextBuffer = ArrayPool<byte>.Shared.Rent(CiphertextBufferSize);
-    private readonly byte[] _plaintextBuffer = ArrayPool<byte>.Shared.Rent(PlaintextBufferSize);
+    private readonly ReaderBuffers _buffers = new(PlaintextBufferSize, CiphertextBufferSize);
     private readonly IAeadCipher _cipher = payloadKey.Cipher;
     private int _plaintextLength;
     private int _plaintextOffset;
@@ -46,7 +43,8 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
 
     public override int Read(Span<byte> buffer)
     {
-        ThrowIfUnusable();
+        using var reading = _buffers.BeginRead(this);
+        ThrowIfFailed();
 
         var totalRead = 0;
 
@@ -56,7 +54,7 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
             {
                 var available = _plaintextLength - _plaintextOffset;
                 var toCopy = Math.Min(available, buffer.Length - totalRead);
-                _plaintextBuffer.AsSpan(_plaintextOffset, toCopy).CopyTo(buffer[totalRead..]);
+                _buffers.Plaintext.AsSpan(_plaintextOffset, toCopy).CopyTo(buffer[totalRead..]);
                 _plaintextOffset += toCopy;
                 totalRead += toCopy;
                 continue;
@@ -77,7 +75,8 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     // The same steps as Read, with the ciphertext read awaited: the only I/O this stream does.
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        ThrowIfUnusable();
+        using var reading = _buffers.BeginRead(this);
+        ThrowIfFailed();
 
         var totalRead = 0;
 
@@ -86,7 +85,7 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
             if (_plaintextOffset < _plaintextLength)
             {
                 var toCopy = Math.Min(_plaintextLength - _plaintextOffset, buffer.Length - totalRead);
-                _plaintextBuffer.AsSpan(_plaintextOffset, toCopy).CopyTo(buffer.Span[totalRead..]);
+                _buffers.Plaintext.AsSpan(_plaintextOffset, toCopy).CopyTo(buffer.Span[totalRead..]);
                 _plaintextOffset += toCopy;
                 totalRead += toCopy;
                 continue;
@@ -114,13 +113,14 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     public override void CopyTo(Stream destination, int bufferSize)
     {
         ValidateCopyToArguments(destination, bufferSize);
-        ThrowIfUnusable();
+        using var reading = _buffers.BeginRead(this);
+        ThrowIfFailed();
 
         while (true)
         {
             if (_plaintextOffset < _plaintextLength)
             {
-                destination.Write(_plaintextBuffer, _plaintextOffset, _plaintextLength - _plaintextOffset);
+                destination.Write(_buffers.Plaintext, _plaintextOffset, _plaintextLength - _plaintextOffset);
                 _plaintextOffset = _plaintextLength;
             }
 
@@ -139,13 +139,14 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
     {
         ValidateCopyToArguments(destination, bufferSize);
-        ThrowIfUnusable();
+        using var reading = _buffers.BeginRead(this);
+        ThrowIfFailed();
 
         while (true)
         {
             if (_plaintextOffset < _plaintextLength)
             {
-                await destination.WriteAsync(_plaintextBuffer, _plaintextOffset, _plaintextLength - _plaintextOffset, cancellationToken)
+                await destination.WriteAsync(_buffers.Plaintext, _plaintextOffset, _plaintextLength - _plaintextOffset, cancellationToken)
                     .ConfigureAwait(false);
                 _plaintextOffset = _plaintextLength;
             }
@@ -157,21 +158,15 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         }
     }
 
-    private void ThrowIfUnusable()
-    {
-        // The buffers are back on the ArrayPool after Dispose, so reading here would serve
-        // whatever the next renter has since written into them.
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        // Sticky, as in go-age: after a failure the next chunk boundary is unknown, and a stream
-        // that kept reading would silently skip whatever failed to authenticate.
-        _failure?.Throw();
-    }
+    // Sticky, as in go-age: after a failure the next chunk boundary is unknown, and a stream
+    // that kept reading would silently skip whatever failed to authenticate.
+    private void ThrowIfFailed() => _failure?.Throw();
 
     private void NextChunk()
     {
         try
         {
+            _buffers.ThrowIfDisposed(this); // while a copy wrote the previous chunk
             DecryptChunk(ReadFromCiphertext());
         }
         catch (Exception ex)
@@ -185,6 +180,7 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     {
         try
         {
+            _buffers.ThrowIfDisposed(this); // while a copy wrote the previous chunk
             DecryptChunk(await ReadFromCiphertextAsync(cancellationToken).ConfigureAwait(false));
         }
         catch (Exception ex)
@@ -198,6 +194,8 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     /// <summary>Decrypts the <paramref name="bytesRead"/> bytes the last ciphertext read left in the buffer.</summary>
     private void DecryptChunk(int bytesRead)
     {
+        _buffers.ThrowIfDisposed(this); // while the chunk was read
+
         var prevPlaintextLength = _plaintextLength;
 
         // Only the first read can come back empty: after a chunk that is not the last, the byte
@@ -214,12 +212,12 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         // Save the look-ahead byte before decryption (it sits just past the chunk in the buffer)
         byte savedByte = 0;
         if (!isFinal)
-            savedByte = _ciphertextBuffer[StreamEncryption.EncryptedChunkSize];
+            savedByte = _buffers.Ciphertext[StreamEncryption.EncryptedChunkSize];
 
         StreamEncryption.DecryptChunk(
             _cipher, _counter, isFinal,
-            _ciphertextBuffer.AsSpan(0, chunkLen),
-            _plaintextBuffer);
+            _buffers.Ciphertext.AsSpan(0, chunkLen),
+            _buffers.Plaintext);
         _plaintextLength = chunkLen - StreamEncryption.TagSize;
         _plaintextOffset = 0;
 
@@ -227,11 +225,11 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         // tail so stale plaintext from the prior chunk doesn't linger.
         if (prevPlaintextLength > _plaintextLength)
             CryptographicOperations.ZeroMemory(
-                _plaintextBuffer.AsSpan(_plaintextLength, prevPlaintextLength - _plaintextLength));
+                _buffers.Plaintext.AsSpan(_plaintextLength, prevPlaintextLength - _plaintextLength));
 
         if (!isFinal)
         {
-            _ciphertextBuffer[0] = savedByte;
+            _buffers.Ciphertext[0] = savedByte;
             _hasSavedByte = true;
         }
 
@@ -249,11 +247,11 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
 
     private int ReadFromCiphertext()
     {
-        // _ciphertextBuffer[0] already contains the saved byte. As in EncryptStream, the flag is
+        // _buffers.Ciphertext[0] already contains the saved byte. As in EncryptStream, the flag is
         // cleared only once the read has succeeded.
         var total = _hasSavedByte ? 1 : 0;
 
-        total += ciphertext.ReadAtLeast(_ciphertextBuffer.AsSpan(total, CiphertextBufferSize - total), CiphertextBufferSize - total, throwOnEndOfStream: false);
+        total += ciphertext.ReadAtLeast(_buffers.Ciphertext.AsSpan(total, CiphertextBufferSize - total), CiphertextBufferSize - total, throwOnEndOfStream: false);
         _hasSavedByte = false;
 
         return total;
@@ -264,25 +262,19 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         var total = _hasSavedByte ? 1 : 0;
 
         total += await ciphertext.ReadAtLeastAsync(
-            _ciphertextBuffer.AsMemory(total, CiphertextBufferSize - total), CiphertextBufferSize - total,
+            _buffers.Ciphertext.AsMemory(total, CiphertextBufferSize - total), CiphertextBufferSize - total,
             throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
         _hasSavedByte = false;
 
         return total;
     }
 
-    // Stream.Dispose() is not idempotent and Close() is a documented alias for it, so a caller
-    // doing both is legal — and without this guard the second pass Returns buffers that are
-    // already on the pool's free list, after which two unrelated Rent calls get the same array.
     protected override void Dispose(bool disposing)
     {
-        if (disposing && !_disposed)
+        if (disposing)
         {
-            _disposed = true;
+            _buffers.Dispose();
             payloadKey.Dispose();
-            CryptographicOperations.ZeroMemory(_plaintextBuffer.AsSpan(0, PlaintextBufferSize));
-            ArrayPool<byte>.Shared.Return(_ciphertextBuffer);
-            ArrayPool<byte>.Shared.Return(_plaintextBuffer);
             if (ownsStream) ciphertext.Dispose();
         }
 

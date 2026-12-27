@@ -1,6 +1,4 @@
-using System.Buffers;
 using System.Runtime.ExceptionServices;
-using System.Security.Cryptography;
 using AgeSharp.Crypto.Aead;
 
 namespace AgeSharp.Streaming;
@@ -10,13 +8,11 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
     private const int PlaintextBufferSize = StreamEncryption.ChunkSize + 1;
     private const int CiphertextBufferSize = StreamEncryption.EncryptedChunkSize;
 
-    private bool _disposed;
     private ExceptionDispatchInfo? _failure;
     private readonly byte[] _preamble = [..headerBytes, ..payloadNonce];
     private int _preambleOffset;
 
-    private readonly byte[] _plaintextBuffer = ArrayPool<byte>.Shared.Rent(PlaintextBufferSize);
-    private readonly byte[] _ciphertextBuffer = ArrayPool<byte>.Shared.Rent(CiphertextBufferSize);
+    private readonly ReaderBuffers _buffers = new(PlaintextBufferSize, CiphertextBufferSize);
     private readonly IAeadCipher _cipher = payloadKey.Cipher;
     private int _chunkLength;
     private int _chunkOffset;
@@ -40,7 +36,8 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
 
     public override int Read(Span<byte> buffer)
     {
-        ThrowIfUnusable();
+        using var reading = _buffers.BeginRead(this);
+        ThrowIfFailed();
 
         try
         {
@@ -70,7 +67,8 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
     // The same steps as Read, with the plaintext read awaited: the only I/O this stream does.
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        ThrowIfUnusable();
+        using var reading = _buffers.BeginRead(this);
+        ThrowIfFailed();
 
         try
         {
@@ -94,15 +92,9 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
         }
     }
 
-    private void ThrowIfUnusable()
-    {
-        // See DecryptStream.Read: the pooled buffers no longer belong to this stream.
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        // A failed read has already consumed the look-ahead byte. Carrying on would encrypt the
-        // plaintext without it, and the result would still authenticate — so fail every read.
-        _failure?.Throw();
-    }
+    // A failed read has already consumed the look-ahead byte. Carrying on would encrypt the
+    // plaintext without it, and the result would still authenticate — so fail every read.
+    private void ThrowIfFailed() => _failure?.Throw();
 
     // Copies out what is already encrypted, the header and nonce first, without reading
     // plaintext. Stops when the buffer is full or the next chunk has to be read.
@@ -111,7 +103,7 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
         var total = EmitBuffer(_preamble, ref _preambleOffset, dest);
 
         if (_preambleOffset == _preamble.Length)
-            total += EmitBuffer(_ciphertextBuffer.AsSpan(0, _chunkLength), ref _chunkOffset, dest[total..]);
+            total += EmitBuffer(_buffers.Ciphertext.AsSpan(0, _chunkLength), ref _chunkOffset, dest[total..]);
 
         return total;
     }
@@ -120,13 +112,15 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
     // bytesRead counts the look-ahead byte: ChunkSize + 1 means another chunk follows.
     private void EncryptChunk(int bytesRead)
     {
+        _buffers.ThrowIfDisposed(this); // while the plaintext was read
+
         var isFinal = bytesRead <= StreamEncryption.ChunkSize;
         var chunkLen = Math.Min(bytesRead, StreamEncryption.ChunkSize);
 
         StreamEncryption.EncryptChunk(
             _cipher, _counter, isFinal,
-            _plaintextBuffer.AsSpan(0, chunkLen),
-            _ciphertextBuffer);
+            _buffers.Plaintext.AsSpan(0, chunkLen),
+            _buffers.Ciphertext);
         _chunkLength = chunkLen + StreamEncryption.TagSize;
         _chunkOffset = 0;
         _counter++;
@@ -137,7 +131,7 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
         }
         else
         {
-            _plaintextBuffer[0] = _plaintextBuffer[StreamEncryption.ChunkSize];
+            _buffers.Plaintext[0] = _buffers.Plaintext[StreamEncryption.ChunkSize];
             _pendingByte = true;
         }
     }
@@ -153,13 +147,13 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
         return toCopy;
     }
 
-    // Reads ChunkSize + 1 bytes, the extra one detecting the end. _plaintextBuffer[0] already
+    // Reads ChunkSize + 1 bytes, the extra one detecting the end. _buffers.Plaintext[0] already
     // holds the pending byte; the flag is cleared only once the read has succeeded, so a throw
     // leaves it describing the buffer truthfully.
     private int ReadPlaintext()
     {
         var pending = _pendingByte ? 1 : 0;
-        var read = plaintext.ReadAtLeast(_plaintextBuffer.AsSpan(pending, PlaintextBufferSize - pending), PlaintextBufferSize - pending, throwOnEndOfStream: false);
+        var read = plaintext.ReadAtLeast(_buffers.Plaintext.AsSpan(pending, PlaintextBufferSize - pending), PlaintextBufferSize - pending, throwOnEndOfStream: false);
         _pendingByte = false;
         return pending + read;
     }
@@ -167,22 +161,17 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
     private async ValueTask<int> ReadPlaintextAsync(CancellationToken cancellationToken)
     {
         var pending = _pendingByte ? 1 : 0;
-        var read = await plaintext.ReadAtLeastAsync(_plaintextBuffer.AsMemory(pending, PlaintextBufferSize - pending), PlaintextBufferSize - pending, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+        var read = await plaintext.ReadAtLeastAsync(_buffers.Plaintext.AsMemory(pending, PlaintextBufferSize - pending), PlaintextBufferSize - pending, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
         _pendingByte = false;
         return pending + read;
     }
 
-    // See DecryptStream.Dispose: without the guard, a legal Close()+Dispose() Returns each
-    // pooled buffer twice and two later renters are handed the same array.
     protected override void Dispose(bool disposing)
     {
-        if (disposing && !_disposed)
+        if (disposing)
         {
-            _disposed = true;
+            _buffers.Dispose();
             payloadKey.Dispose();
-            CryptographicOperations.ZeroMemory(_plaintextBuffer.AsSpan(0, PlaintextBufferSize));
-            ArrayPool<byte>.Shared.Return(_plaintextBuffer);
-            ArrayPool<byte>.Shared.Return(_ciphertextBuffer);
         }
 
         base.Dispose(disposing);

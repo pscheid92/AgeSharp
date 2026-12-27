@@ -5,7 +5,7 @@ using Xunit;
 namespace Age.Tests.Streaming;
 
 /// <summary>
-/// Once a Read on an encrypt or decrypt stream read front to back has thrown, every later Read
+/// Once a read of an encrypt or decrypt stream read front to back has thrown, every later one
 /// throws the same exception. A stream that carried on would resume from a state the failure had already
 /// half-consumed: the encrypt side drops its look-ahead byte and emits authentic ciphertext of
 /// the wrong plaintext, and the decrypt side skips whatever failed to authenticate.
@@ -17,7 +17,7 @@ public class FailStopStreamTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void EncryptReader_AfterSourceFails_KeepsFailing(bool armor)
+    public async Task EncryptReader_AfterSourceFails_KeepsFailing(bool armor)
     {
         using var identity = X25519Identity.Generate();
         // Fails partway, at the third plaintext chunk.
@@ -25,13 +25,12 @@ public class FailStopStreamTests
         using var encrypted = new Recipients(identity.Recipient).EncryptReader(source, new AgeEncryptOptions { Armor = armor });
 
         var first = Assert.Throws<IOException>(() => DrainOneByteAtATime(encrypted));
-        var retry = Assert.Throws<IOException>(() => DrainOneByteAtATime(encrypted));
 
-        Assert.Same(first, retry);
+        await AssertKeepsFailing(encrypted, first);
     }
 
     [Fact]
-    public void DecryptReader_AfterChunkFailsAuthentication_KeepsFailing()
+    public async Task DecryptReader_AfterChunkFailsAuthentication_KeepsFailing()
     {
         using var identity = X25519Identity.Generate();
         var plaintext = Plaintext(3 * StreamEncryption.ChunkSize + 10);
@@ -51,13 +50,12 @@ public class FailStopStreamTests
         using var decrypted = new Identities(identity).DecryptReader(new NonSeekableStream(new MemoryStream(tampered)));
 
         var first = Assert.Throws<AgeAuthenticationException>(() => Drain(decrypted));
-        var retry = Assert.Throws<AgeAuthenticationException>(() => Drain(decrypted));
 
-        Assert.Same(first, retry);
+        await AssertKeepsFailing(decrypted, first);
     }
 
     [Fact]
-    public void DecryptReader_AfterSourceFails_KeepsFailing()
+    public async Task DecryptReader_AfterSourceFails_KeepsFailing()
     {
         using var identity = X25519Identity.Generate();
         var ciphertext = Encrypt(Plaintext(200_000), identity.Recipient);
@@ -69,9 +67,8 @@ public class FailStopStreamTests
         using var decrypted = new Identities(identity).DecryptReader(source);
 
         var first = Assert.Throws<IOException>(() => Drain(decrypted));
-        var retry = Assert.Throws<IOException>(() => Drain(decrypted));
 
-        Assert.Same(first, retry);
+        await AssertKeepsFailing(decrypted, first);
     }
 
     [Theory]
@@ -91,9 +88,8 @@ public class FailStopStreamTests
         var first = async
             ? await Assert.ThrowsAsync<AgeAuthenticationException>(() => decrypted.CopyToAsync(Stream.Null))
             : Assert.Throws<AgeAuthenticationException>(() => decrypted.CopyTo(Stream.Null));
-        var retry = Assert.Throws<AgeAuthenticationException>(() => Drain(decrypted));
 
-        Assert.Same(first, retry);
+        await AssertKeepsFailing(decrypted, first);
     }
 
     [Fact]
@@ -108,9 +104,23 @@ public class FailStopStreamTests
         // the next chunk starts: cancellation is a failure like any other.
         var first = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => decrypted.CopyToAsync(Stream.Null, new CancellationToken(canceled: true)));
-        var retry = Assert.ThrowsAny<OperationCanceledException>(() => Drain(decrypted));
 
-        Assert.Same(first, retry);
+        await AssertKeepsFailing(decrypted, first);
+    }
+
+    // Whichever way it is read from then on.
+    private static async Task AssertKeepsFailing(Stream stream, Exception first)
+    {
+        Func<Task>[] reads =
+        [
+            () => { stream.ReadExactly(new byte[1]); return Task.CompletedTask; },
+            () => stream.ReadExactlyAsync(new byte[1]).AsTask(),
+            () => { stream.CopyTo(Stream.Null); return Task.CompletedTask; },
+            () => stream.CopyToAsync(Stream.Null),
+        ];
+
+        foreach (var read in reads)
+            Assert.Same(first, await Record.ExceptionAsync(read));
     }
 
     private static byte[] Plaintext(int length)

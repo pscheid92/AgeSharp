@@ -17,19 +17,21 @@ stryker-config:
     - Identities.cs
     - Recipients.cs
     - FileKey.cs
-    # The payload: the order of the chunks, which one is the last, the nonces
+    # The payload: the order of the chunks, which one is the last, the nonces, one read at a time
     - Streaming/PayloadKey.cs
     - Streaming/StreamEncryption.cs
     - Streaming/DecryptStream.cs
     - Streaming/DecryptWriterStream.cs
     - Streaming/PushStream.cs
     - Streaming/SeekableDecryptStream.cs
-    # The keys: scrypt and the cap on its work, X25519 and its all-zero check, X-Wing
+    - Streaming/ReaderBuffers.cs
+    # The keys: scrypt and the cap on its work, X25519 and its all-zero check, X-Wing, disposing them
     - Recipients/Passphrase/Passphrase.cs
     - Recipients/X25519/*.cs
     - Recipients/PostQuantum/*.cs
     - Crypto/CryptoHelper.cs
     - Crypto/Kem/XWing.cs
+    - Internal/KeyDisposal.cs
     # The parsers: Bech32, Base64, armor, and SSH keys with their size limits
     - Crypto/Encodings/Bech32.cs
     - Crypto/Encodings/Base64Unpadded.cs

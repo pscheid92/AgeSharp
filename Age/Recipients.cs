@@ -309,6 +309,10 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// synchronously or asynchronously. Dispose it when done; that leaves
     /// <paramref name="plaintext"/> open.
     /// </summary>
+    /// <remarks>
+    /// One read at a time: another one begun meanwhile is an <see cref="InvalidOperationException"/>.
+    /// A read that you no longer wait for still runs. To end it, cancel it.
+    /// </remarks>
     /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     public Stream EncryptReader(Stream plaintext, AgeEncryptOptions? options = null)
     {
@@ -340,7 +344,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <param name="ciphertext">Where the file is written.</param>
     /// <param name="options">Whether to armor; binary by default.</param>
     /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
-    /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> began an asynchronous write and did not wait for it.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> did not wait for one of its writes.</exception>
     public void Encrypt(Action<Stream> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(writePlaintext);
@@ -359,7 +363,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// takes most of a second, and a plugin as long as it needs.
     /// </remarks>
     /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
-    /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> did not await one of its writes.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> did not wait for one of its writes.</exception>
     public async Task EncryptAsync(Func<Stream, CancellationToken, Task> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(writePlaintext);

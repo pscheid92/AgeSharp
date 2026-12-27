@@ -17,12 +17,20 @@ namespace AgeSharp.Streaming;
 /// Fail-stop: once a write has thrown, every later write throws the same exception, and so does
 /// completing, for a function that kept the failure to itself.
 /// </para>
+/// <para>
+/// One write at a time. One that still runs when the function ends, as after a timeout, keeps the
+/// buffers until it ends too: back in the shared pool, they would be handed to others in the
+/// process, and a slow destination be sent what those keep there.
+/// </para>
 /// </remarks>
 internal abstract class PushStream(Stream destination) : Stream
 {
+    private const int Idle = 0;
+    private const int Writing = 1;
+    private const int Released = 2;
+
+    private int _state = Idle;
     private ExceptionDispatchInfo? _failure;
-    private volatile bool _writing; // volatile, for a write nobody awaited ends on another thread
-    private bool _released;
 
     protected Stream Destination { get; } = destination;
 
@@ -32,7 +40,8 @@ internal abstract class PushStream(Stream destination) : Stream
         try
         {
             write(this);
-            ThrowIfUnusable();
+
+            using var writing = StartWriting();
             Complete();
         }
         finally
@@ -47,7 +56,8 @@ internal abstract class PushStream(Stream destination) : Stream
         try
         {
             await write(this, cancellationToken).ConfigureAwait(false);
-            ThrowIfUnusable();
+
+            using var writing = StartWriting();
             await CompleteAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -74,7 +84,7 @@ internal abstract class PushStream(Stream destination) : Stream
 
     public sealed override void Write(ReadOnlySpan<byte> buffer)
     {
-        ThrowIfUnusable();
+        using var writing = StartWriting();
 
         try
         {
@@ -92,8 +102,7 @@ internal abstract class PushStream(Stream destination) : Stream
 
     public sealed override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        ThrowIfUnusable();
-        _writing = true;
+        using var writing = StartWriting();
 
         try
         {
@@ -105,21 +114,17 @@ internal abstract class PushStream(Stream destination) : Stream
             _failure = ExceptionDispatchInfo.Capture(ex);
             throw;
         }
-        finally
-        {
-            _writing = false;
-        }
     }
 
     public sealed override void Flush()
     {
-        ObjectDisposedException.ThrowIf(_released, this);
+        ObjectDisposedException.ThrowIf((Volatile.Read(ref _state) & Released) != 0, this);
         Destination.Flush();
     }
 
     public sealed override Task FlushAsync(CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_released, this);
+        ObjectDisposedException.ThrowIf((Volatile.Read(ref _state) & Released) != 0, this);
         return Destination.FlushAsync(cancellationToken);
     }
 
@@ -127,28 +132,47 @@ internal abstract class PushStream(Stream destination) : Stream
 
     public sealed override ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    private void ThrowIfUnusable()
+    // For a write, and for completing: each has the buffers until it disposes the result.
+    private RunningWrite StartWriting()
     {
-        ObjectDisposedException.ThrowIf(_released, this);
-        _failure?.Throw();
+        var before = Interlocked.CompareExchange(ref _state, Writing, Idle);
+        ObjectDisposedException.ThrowIf((before & Released) != 0, this);
 
-        // Nobody awaited it. Another write would share its buffers, and completing would lose what
-        // it has yet to write.
-        if (_writing)
+        // Another write would share its buffers, and completing would lose what it has yet to write.
+        if (before == Writing)
         {
-            _failure = ExceptionDispatchInfo.Capture(new InvalidOperationException(
+            _failure ??= ExceptionDispatchInfo.Capture(new InvalidOperationException(
                 "a write to this stream is still running: await each one before the next, and before returning"));
             _failure.Throw();
         }
+
+        var writing = new RunningWrite(this);
+
+        if (_failure is not null)
+        {
+            writing.Dispose();
+            _failure.Throw();
+        }
+
+        return writing;
+    }
+
+    // Whichever ends last, the function or a write it did not wait for, clears.
+    private void FinishWriting()
+    {
+        if (Interlocked.And(ref _state, ~Writing) == (Writing | Released))
+            Clear();
     }
 
     private void Release()
     {
-        _released = true;
-
-        // A write nobody awaited still uses the buffers, so they are left to it.
-        if (!_writing)
+        if (Interlocked.Or(ref _state, Released) == Idle)
             Clear();
+    }
+
+    private readonly struct RunningWrite(PushStream stream) : IDisposable
+    {
+        public void Dispose() => stream.FinishWriting();
     }
 
     public sealed override bool CanRead => false;
