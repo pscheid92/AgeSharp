@@ -641,7 +641,7 @@ when a tool is missing. CI installs them all. To run them locally,
 put these on `PATH`:
 
 - `age`, `age-keygen` and `age-plugin-batchpass` 1.4.0 (Homebrew's `age` has all three)
-- `rage` 0.12.1; on macOS, run it with `LANG=en_US.UTF-8`
+- `rage` 0.13.0; earlier versions fail the post-quantum tests
 - go-age's test plugin for tagged recipients:
   `go install filippo.io/age/tag/internal/age-plugin-tagtest@v1.4.0`
 - the go-age parsing oracle, which `GoAgeParsingTests` compares AgeSharp's key parsers with:
