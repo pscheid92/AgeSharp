@@ -53,8 +53,12 @@ and needs to raise its pin to 2.7.0.
 ## Installation
 
 ```sh
-dotnet add package AgeSharp
+dotnet add package AgeSharp --prerelease
 ```
+
+Only previews have been published so far, hence `--prerelease`. On GitHub, this README describes
+`main`, whose API can be ahead of the latest package. For the package itself, follow the README on
+[its nuget.org page](https://www.nuget.org/packages/AgeSharp).
 
 ## Usage
 
