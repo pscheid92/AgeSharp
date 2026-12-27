@@ -60,6 +60,15 @@ an `AgeAuthenticationException` for a check that fails. This is tested against t
 conformance vectors, read seven ways each, and against files damaged over a thousand ways and
 read through every path; no other exception escapes.
 
+The limits bound memory, not time. Before anything in a file is authenticated, it can cost seconds of
+work: through a passphrase's work factor, or through many stanzas for one SSH key. Where strangers
+send the files, lower `Passphrase.MaxWorkFactor` and `AgeDecryptOptions.MaxRecipientStanzas`. The
+README has numbers under
+[Files from strangers](https://github.com/pscheid92/AgeSharp/blob/main/README.md#files-from-strangers).
+
+Encrypting to a plugin's recipient runs the program that the recipient names. So `Recipients.Parse` and
+`Recipients.ParseOne` refuse one unless the caller allows plugins, by passing an `IPluginCallbacks`.
+
 ### Key material
 
 Types that hold secrets clear them when disposed: identities, `Passphrase` (which keeps only a

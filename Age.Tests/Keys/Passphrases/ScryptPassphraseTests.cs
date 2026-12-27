@@ -21,10 +21,10 @@ public class ScryptPassphraseTests
     {
         using var output = new MemoryStream();
 
-        var ex = Assert.Throws<ArgumentException>("passphrase", () =>
+        var ex = Assert.Throws<AgeException>(() =>
             new Recipients(new Passphrase("", workFactor: 10)).Encrypt(new MemoryStream("plaintext"u8.ToArray()), output));
 
-        Assert.Contains("empty", ex.Message);
+        Assert.Equal("passphrase can't be empty", ex.Message);
         Assert.Equal(0, output.Length);
     }
 

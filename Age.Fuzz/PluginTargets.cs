@@ -111,7 +111,7 @@ internal static class PluginTargets
         }
     }
 
-    private sealed class Callbacks(bool confirm, string? secret) : IPluginCallbacks
+    internal sealed class Callbacks(bool confirm, string? secret) : IPluginCallbacks
     {
         public void DisplayMessage(string plugin, string message)
         {

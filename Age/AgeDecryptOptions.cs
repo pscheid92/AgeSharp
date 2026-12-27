@@ -11,6 +11,10 @@ namespace AgeSharp;
 /// limits are what stop a hostile or malformed stream from exhausting memory. The spec sets none;
 /// the defaults are go-age's (v1.3.2), so by default AgeSharp accepts exactly the headers the
 /// reference does. Raise one only for legitimate input that trips it.
+/// <para>
+/// They do not bound time as closely. Where strangers send the files, lower
+/// <see cref="MaxRecipientStanzas"/>, and <see cref="Passphrase.MaxWorkFactor"/> for a passphrase.
+/// </para>
 /// </remarks>
 public sealed class AgeDecryptOptions
 {
@@ -39,7 +43,11 @@ public sealed class AgeDecryptOptions
         init => _maxHeaderBytes = RequirePositive(value);
     }
 
-    /// <summary>The most recipient stanzas a header may hold. Default: 1024.</summary>
+    /// <summary>
+    /// The most recipient stanzas a header may hold. Default: 1024. Every one of them can claim to
+    /// be for the same SSH key, and takes an operation with it: for a 4096-bit RSA key, that many
+    /// take most of a minute.
+    /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public int MaxRecipientStanzas
     {

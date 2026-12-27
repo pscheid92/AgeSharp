@@ -155,6 +155,8 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
 
         try
         {
+            KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
+
             var zeroNonce = new byte[12];
 
             // On the stack, not in an array: the key reaches the caller's buffer only if it
@@ -184,12 +186,5 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
     }
 
     /// <summary>Zeroes the converted private key material.</summary>
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-        CryptographicOperations.ZeroMemory(_x25519PrivateKey);
-    }
+    public void Dispose() => KeyDisposal.Dispose(ref _disposed, _x25519PrivateKey);
 }

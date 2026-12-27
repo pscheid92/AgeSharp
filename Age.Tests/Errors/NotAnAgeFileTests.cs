@@ -30,6 +30,8 @@ public class NotAnAgeFileTests
         { "a word an age file starts with, on a line of its own", () => "age\r\n"u8.ToArray(), """it starts with "age\r" """ },
         // As go-age, no more of it than an age file's own first line has: "age-encryption.org/v1\n".
         { "one long line", () => Encoding.ASCII.GetBytes("abcdefghijklmnopqrstuvwxyz"), """it starts with "abcdefghijklmnopqrstuv" """ },
+        { "a long first line", () => Encoding.ASCII.GetBytes("abcdefghijklmnopqrstuvwxyz\n"), """its first line is "abcdefghijklmnopqrstuv…" (26 characters)""" },
+        { "a first line as long as an age file's", () => Encoding.ASCII.GetBytes("abcdefghijklmnopqrstuv\n"), """its first line is "abcdefghijklmnopqrstuv" """ },
         { "one line longer than a header may be", () => Lines(AgeLimits.MaxHeaderBytes + 10, lineEnd: 'a'), """it starts with "aaaaaaaaaaaaaaaaaaaaaa" """ },
         { "more lines than a header may hold", () => Lines(AgeLimits.MaxHeaderBytes + 10, lineEnd: '\n'), """its first line is "aaaaaaaaa" """ },
         { "an empty first line", () => "\nhello\n"u8.ToArray(), """its first line is "" """ },

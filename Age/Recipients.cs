@@ -1,5 +1,6 @@
 using System.Collections;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using AgeSharp.Format.Armor;
 using AgeSharp.Format.Headers;
@@ -33,7 +34,7 @@ namespace AgeSharp;
 /// <para>
 /// The two kinds of refusal are told apart by type. Misusing the .NET API (no recipients, a
 /// null one) is an <see cref="ArgumentException"/>; breaking one of age's own rules (a
-/// passphrase not alone, recipients whose labels differ, too many stanzas) is an
+/// passphrase not alone or empty, recipients whose labels differ, too many stanzas) is an
 /// <see cref="AgeException"/>, as go-age returns an error for it.
 /// </para>
 /// <para>
@@ -89,15 +90,25 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// endings are both accepted.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// A plugin's recipient (<c>age1name1…</c>) is refused unless <paramref name="plugins"/> is
+    /// given: encrypting to it runs the program <c>age-plugin-name</c>, and who wrote the file
+    /// chose the name. go-age's library reads none here either.
+    /// </para>
+    /// <para>
     /// A line that is no recipient is named by its number, never by its content, as an identity
     /// file's is and as go-age does: such a line is often a secret key pasted into the wrong
     /// file, and messages end up in logs.
+    /// </para>
     /// </remarks>
     /// <param name="text">The file's contents.</param>
-    /// <param name="plugins">Lets plugin recipients talk to the user; without it they cannot prompt.</param>
-    /// <exception cref="FormatException">A line is not a recipient, naming the line, or the file has none.</exception>
+    /// <param name="plugins">Allows plugin recipients, and lets the plugins talk to the user.</param>
+    /// <exception cref="FormatException">
+    /// A line is not a recipient, or a plugin's without <paramref name="plugins"/>, naming the
+    /// line; or the file has none.
+    /// </exception>
     public static Recipients Parse(string text, IPluginCallbacks? plugins = null) =>
-        ParseFile(text, line => ParseKnown(line, plugins));
+        ParseFile(text, line => ParseAllowed(line, plugins));
 
     /// <summary>
     /// Parses a recipients file whose recipients must all be post-quantum <c>age1pq1…</c> keys
@@ -108,7 +119,8 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// computer must not be able to open: a classical recipient in it is refused when the file is
     /// read, not when encrypting. Like go-age's, it reads no other type: a tagged post-quantum
     /// <c>age1tagpq1…</c> recipient, or a plugin recipient, is refused too. Build a set with those
-    /// with <see cref="Parse"/> or the constructor, where labels are checked when encrypting.
+    /// with the constructor, or with <see cref="Parse"/> (which must be told to allow plugins);
+    /// labels are then checked when encrypting.
     /// </remarks>
     /// <param name="text">The file's contents.</param>
     /// <exception cref="FormatException">
@@ -169,21 +181,38 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
 
     /// <summary>
     /// Parses one recipient of any type: X25519 (<c>age1…</c>), ML-KEM-768-X25519
-    /// (<c>age1pq1…</c>), the two tagged types (<c>age1tag1…</c>, <c>age1tagpq1…</c>), a plugin
-    /// (<c>age1name1…</c>), or an SSH public key (an <c>ssh-ed25519</c> or <c>ssh-rsa</c>
-    /// <c>authorized_keys</c> line).
+    /// (<c>age1pq1…</c>), the two tagged types (<c>age1tag1…</c>, <c>age1tagpq1…</c>), an SSH
+    /// public key (an <c>ssh-ed25519</c> or <c>ssh-rsa</c> <c>authorized_keys</c> line), or, where
+    /// <paramref name="plugins"/> is given, a plugin's (<c>age1name1…</c>).
     /// </summary>
+    /// <remarks>
+    /// Encrypting to a plugin's recipient runs the program <c>age-plugin-name</c>, and whoever gave
+    /// you the recipient chose the name, so a caller that wants plugins has to say so.
+    /// </remarks>
     /// <param name="s">The recipient's text form.</param>
-    /// <param name="plugins">Lets a plugin recipient talk to the user; without it, it cannot prompt.</param>
-    /// <exception cref="FormatException">The text is not a recipient of a known type.</exception>
+    /// <param name="plugins">Allows a plugin's recipient, and lets the plugin talk to the user.</param>
+    /// <exception cref="FormatException">The text is not a recipient of a known type, or it is a plugin's and <paramref name="plugins"/> is null.</exception>
     public static IRecipient ParseOne(string s, IPluginCallbacks? plugins = null)
     {
         ArgumentNullException.ThrowIfNull(s);
 
         // The argument is named, being the caller's own, unless it is a secret key given in the
         // wrong place: that would put the key in a log.
-        return ParseKnown(s, plugins) ?? throw new FormatException(
+        return ParseAllowed(s, plugins) ?? throw new FormatException(
             $"unrecognized recipient: {(KeyText.NotARecipient(s) is var why && why.Length > 0 ? why : UntrustedText.Quote(s))}");
+    }
+
+    // As ParseKnown, but a plugin's recipient only for a caller that allows plugins. Parsed all the
+    // same, so that one with a typing error is refused for that.
+    private static IRecipient? ParseAllowed(string s, IPluginCallbacks? plugins)
+    {
+        var recipient = ParseKnown(s, plugins);
+
+        return recipient is PluginRecipient plugin && plugins is null
+            ? throw new FormatException(
+                $"this is a plugin recipient, and encrypting to it runs a program (age-plugin-{UntrustedText.Escape(plugin.PluginName)}): " +
+                "pass an IPluginCallbacks to allow that, or read it with PluginRecipient.Parse")
+            : recipient;
     }
 
     // The recipient, or null when the text is of no known type. Null rather than an exception,
@@ -223,7 +252,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <param name="plaintext">Read once, start to end.</param>
     /// <param name="ciphertext">Where the file is written.</param>
     /// <param name="options">Whether to armor; binary by default.</param>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     public void Encrypt(Stream plaintext, Stream ciphertext, AgeEncryptOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(ciphertext);
@@ -237,7 +266,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// such as secrets or database fields.
     /// </summary>
     /// <remarks>The copy of the plaintext this makes on the way in is cleared before returning.</remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     public byte[] Encrypt(ReadOnlySpan<byte> plaintext, AgeEncryptOptions? options = null)
     {
         var copy = plaintext.ToArray();
@@ -259,10 +288,11 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <paramref name="ciphertext"/>. Every read and write on the two streams is asynchronous.
     /// </summary>
     /// <remarks>
-    /// Wrapping the file key happens before the first read. For a plugin recipient that is a
-    /// synchronous exchange with the plugin's process.
+    /// Wrapping the file key happens before the first read, synchronously, and
+    /// <paramref name="cancellationToken"/> does not interrupt it: a passphrase takes most of a
+    /// second, and a plugin as long as it needs.
     /// </remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     public async Task EncryptAsync(Stream plaintext, Stream ciphertext, AgeEncryptOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ciphertext);
@@ -279,7 +309,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// synchronously or asynchronously. Dispose it when done; that leaves
     /// <paramref name="plaintext"/> open.
     /// </summary>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     public Stream EncryptReader(Stream plaintext, AgeEncryptOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
@@ -309,7 +339,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <param name="writePlaintext">Writes the plaintext, all of it, before it returns.</param>
     /// <param name="ciphertext">Where the file is written.</param>
     /// <param name="options">Whether to armor; binary by default.</param>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> began an asynchronous write and did not wait for it.</exception>
     public void Encrypt(Action<Stream> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null)
     {
@@ -324,10 +354,11 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// the file is complete when the returned task is.
     /// </summary>
     /// <remarks>
-    /// Wrapping the file key happens before <paramref name="writePlaintext"/> is called. For a
-    /// plugin recipient that is a synchronous exchange with the plugin's process.
+    /// Wrapping the file key happens before <paramref name="writePlaintext"/> is called,
+    /// synchronously, and <paramref name="cancellationToken"/> does not interrupt it: a passphrase
+    /// takes most of a second, and a plugin as long as it needs.
     /// </remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     /// <exception cref="InvalidOperationException"><paramref name="writePlaintext"/> did not await one of its writes.</exception>
     public async Task EncryptAsync(Func<Stream, CancellationToken, Task> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -339,7 +370,14 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <summary>Not for calling: it makes passing an async function to <c>Encrypt</c>, which would not wait for it, an error.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [Obsolete("Pass an async function to EncryptAsync and await it.", error: true)]
+    [OverloadResolutionPriority(1)] // An async lambda fits the next one too, and would be called ambiguous.
     public void Encrypt(Func<Stream, Task> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null) =>
+        throw new NotSupportedException();
+
+    /// <inheritdoc cref="Encrypt(Func{Stream, Task}, Stream, AgeEncryptOptions?)"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete("Pass an async function to EncryptAsync and await it.", error: true)]
+    public void Encrypt(Func<Stream, ValueTask> writePlaintext, Stream ciphertext, AgeEncryptOptions? options = null) =>
         throw new NotSupportedException();
 
     private EncryptWriterStream NewWriter(Stream ciphertext, AgeEncryptOptions? options)
@@ -366,7 +404,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// Takes no options: armor wraps a whole age file, which a detached header and payload are
     /// not.
     /// </remarks>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     public void EncryptDetached(Stream plaintext, Stream header, Stream payload)
     {
         ArgumentNullException.ThrowIfNull(plaintext);
@@ -382,7 +420,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     }
 
     /// <summary>The asynchronous form of <see cref="EncryptDetached"/>.</summary>
-    /// <exception cref="AgeException">The recipients declare different security labels, or write more stanzas than a header holds (1024).</exception>
+    /// <exception cref="AgeException">The passphrase is empty, the recipients declare different security labels, or they write more stanzas than a header holds (1024).</exception>
     public async Task EncryptDetachedAsync(Stream plaintext, Stream header, Stream payload, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(plaintext);

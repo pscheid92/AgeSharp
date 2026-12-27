@@ -9,8 +9,9 @@ namespace AgeSharp;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Thrown directly for failures the caller caused that only show mid-operation: recipients with
-/// different security labels, or a passphrase among other recipients' stanzas.
+/// Thrown directly for failures the caller caused that only show mid-operation: an empty
+/// passphrase, recipients with different security labels, or a passphrase among other
+/// recipients' stanzas.
 /// </para>
 /// <para>
 /// Parse methods on key types (e.g. <see cref="X25519Identity.Parse"/>) throw
@@ -29,8 +30,8 @@ public class AgeException : Exception
 }
 
 /// <summary>
-/// The input's structure could not be parsed: a malformed header, stanza or armor, a payload
-/// nonce cut short, or a parsing limit exceeded (see <see cref="AgeDecryptOptions"/>).
+/// The input's structure could not be parsed: a malformed header, stanza or armor, or a parsing
+/// limit exceeded (see <see cref="AgeDecryptOptions"/>).
 /// </summary>
 /// <remarks>
 /// Parsing a key, recipient or identity from text throws the BCL <see cref="FormatException"/>

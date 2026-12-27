@@ -158,13 +158,18 @@ public class SeekableReaderTests
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext);
-        file[ChunkStart(file, 0) + 3] ^= 1;
+        file[ChunkStart(file, 1) + 3] ^= 1;
 
         using var reader = new Identities(alice).DecryptReader(new MemoryStream(file));
-        reader.Position = 7;
+        reader.Position = Chunk - 10;
 
+        // The ten bytes of the chunk before were read by then.
         await Assert.ThrowsAsync<AgeAuthenticationException>(async () => await reader.ReadAtLeastAsync(new byte[100], 100));
-        Assert.Equal(7, reader.Position);
+        Assert.Equal(Chunk - 10, reader.Position);
+        await Assert.ThrowsAsync<AgeAuthenticationException>(async () => await reader.ReadAtLeastAsync(new byte[100], 100));
+
+        reader.Position = 2 * Chunk;
+        Assert.Equal(100, await reader.ReadAtLeastAsync(new byte[100], 100));
     }
 
     [Fact]

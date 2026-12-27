@@ -24,9 +24,10 @@ internal enum P256Backend
 /// the tagged P-256 recipient (<c>age1tag1…</c>) seals to.
 /// </summary>
 /// <remarks>
-/// Ported from filippo.io/hpke v0.4.0 (kem.go, dhKEMPublicKey.encap), which go-age uses, and
-/// checked against the RFC 9180 test vectors. The exchange runs on the platform's ECDH, which is
-/// constant-time, wherever there is one; BouncyCastle's P-256 is kept for the browser.
+/// Ported from filippo.io/hpke v0.4.0 (kem.go, dhKEMPublicKey.encap; its licence is in
+/// THIRD-PARTY-NOTICES.txt), which go-age uses, and checked against the RFC 9180 test vectors. The
+/// exchange runs on the platform's ECDH, which is constant-time, wherever there is one;
+/// BouncyCastle's P-256 is kept for the browser.
 /// </remarks>
 internal static class DhKemP256
 {

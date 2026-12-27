@@ -107,7 +107,8 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     /// <summary>
     /// The highest work factor a file may ask for when decrypting with this passphrase. Default:
     /// 22, as in go-age; at most 30. Raise it only for files known to have been made with more,
-    /// since each step doubles the work and the memory.
+    /// since each step doubles the work and the memory. Lower it where strangers send the files: 22
+    /// takes 4 GiB, and 18, which most files are made with, 256 MiB.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is outside 1 to 30.</exception>
     public int MaxWorkFactor
@@ -124,14 +125,14 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     /// An empty passphrase is refused here rather than at construction, as go-age refuses it: it
     /// protects nothing. It still decrypts, because earlier versions could encrypt with one.
     /// </remarks>
-    /// <exception cref="ArgumentException">The passphrase is empty.</exception>
+    /// <exception cref="AgeException">The passphrase is empty.</exception>
     /// <exception cref="ObjectDisposedException">The passphrase has been disposed.</exception>
     public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (_passphrase.Length == 0)
-            throw new ArgumentException("passphrase can't be empty", "passphrase");
+            throw new AgeException("passphrase can't be empty");
 
         var salt = new byte[SaltSize];
         RandomNumberGenerator.Fill(salt);
@@ -140,6 +141,8 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
 
         try
         {
+            KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
+
             var body = CryptoHelper.ChaChaEncrypt(wrapKey, new byte[NonceSize], fileKey);
             return [new Stanza(StanzaType, [Base64Unpadded.Encode(salt), _workFactor.ToString()], body)];
         }
@@ -159,7 +162,7 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     /// random label, new for each file, matches no other recipient's, so a passphrase is still
     /// never mixed with another recipient (nor with another passphrase).
     /// </remarks>
-    /// <exception cref="ArgumentException">The passphrase is empty.</exception>
+    /// <exception cref="AgeException">The passphrase is empty.</exception>
     /// <exception cref="ObjectDisposedException">The passphrase has been disposed.</exception>
     public LabelledStanzas WrapWithLabels(ReadOnlySpan<byte> fileKey)
     {
@@ -217,6 +220,8 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
 
         try
         {
+            KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
+
             // An authentication failure is a different passphrase: no match.
             // On the stack, not in an array: the key reaches the caller's buffer only if it
             // authenticates, so an identity that declines leaves the buffer as it was.
@@ -246,14 +251,7 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     /// Optional: an instance not disposed leaves behind no more than a string would. It is here
     /// so a passphrase can be cleaned up as deliberately as any other key.
     /// </remarks>
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-        CryptographicOperations.ZeroMemory(_passphrase);
-    }
+    public void Dispose() => KeyDisposal.Dispose(ref _disposed, _passphrase);
 
     internal static bool ValidateWorkFactor(string s, out int workFactor)
     {

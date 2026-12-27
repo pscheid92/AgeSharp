@@ -1,5 +1,6 @@
 using System.Collections;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using AgeSharp.Format.Armor;
 using AgeSharp.Format.Headers;
@@ -240,9 +241,10 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <paramref name="plaintext"/> is asynchronous.
     /// </summary>
     /// <remarks>
-    /// Unwrapping the file key happens between reading the header and the payload. For a
-    /// plugin identity that is a synchronous exchange with the plugin's process, and an
-    /// encrypted SSH key asks for its passphrase synchronously.
+    /// Unwrapping the file key happens between reading the header and the payload, synchronously,
+    /// and <paramref name="cancellationToken"/> does not interrupt it: a passphrase takes as long
+    /// as the file asks for (see <see cref="Passphrase.MaxWorkFactor"/>), a plugin as long as it
+    /// needs, and a protected key waits for its own passphrase.
     /// </remarks>
     /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
     /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
@@ -451,9 +453,9 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// the plaintext is complete when the returned task is.
     /// </summary>
     /// <remarks>
-    /// Unwrapping the file key happens in the write that completes the header. For a plugin
-    /// identity that is a synchronous exchange with the plugin's process, and an encrypted SSH
-    /// key asks for its passphrase synchronously.
+    /// Unwrapping the file key happens in the write that completes the header, synchronously, and
+    /// <paramref name="cancellationToken"/> does not interrupt it, as in
+    /// <see cref="DecryptAsync(Stream, Stream, AgeDecryptOptions?, CancellationToken)"/>.
     /// </remarks>
     /// <exception cref="NoIdentityMatchException">No identity opened any stanza. <see cref="NoIdentityMatchException.IsIncorrectPassphrase"/> says whether it is the file's passphrase that is wrong.</exception>
     /// <exception cref="AgeIncorrectPassphraseException">A protected key among the identities was given a wrong passphrase.</exception>
@@ -469,7 +471,14 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <summary>Not for calling: it makes passing an async function to <c>Decrypt</c>, which would not wait for it, an error.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [Obsolete("Pass an async function to DecryptAsync and await it.", error: true)]
+    [OverloadResolutionPriority(1)] // An async lambda fits the next one too, and would be called ambiguous.
     public void Decrypt(Func<Stream, Task> writeCiphertext, Stream plaintext, AgeDecryptOptions? options = null) =>
+        throw new NotSupportedException();
+
+    /// <inheritdoc cref="Decrypt(Func{Stream, Task}, Stream, AgeDecryptOptions?)"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete("Pass an async function to DecryptAsync and await it.", error: true)]
+    public void Decrypt(Func<Stream, ValueTask> writeCiphertext, Stream plaintext, AgeDecryptOptions? options = null) =>
         throw new NotSupportedException();
 
     private DecryptWriterStream NewWriter(Stream plaintext, AgeDecryptOptions? options)
@@ -573,8 +582,7 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <inheritdoc cref="Unlock(Header)"/>
     internal static FileKey Unlock(Header header, IIdentity[] tryOrder)
     {
-        if (header.Stanzas.Count > 1 && header.Stanzas.Any(s => s.Type == "scrypt"))
-            throw new AgeFormatException("scrypt stanza must be the only stanza in the header");
+        RequirePassphraseAlone(header);
 
         var owned = FileKey.UnwrapFrom(header.Stanzas, tryOrder) ?? throw IdentityMismatches.For(header.Stanzas, tryOrder);
 
@@ -590,6 +598,14 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
             owned.Dispose();
             throw;
         }
+    }
+
+    /// <summary>A file that is encrypted to a passphrase is encrypted to nothing else (age.md).</summary>
+    /// <exception cref="AgeFormatException">It is encrypted to something else too.</exception>
+    internal static void RequirePassphraseAlone(Header header)
+    {
+        if (header.Stanzas.Count > 1 && header.Stanzas.Any(s => s.Type == "scrypt"))
+            throw new AgeFormatException("scrypt stanza must be the only stanza in the header");
     }
 
     /// <summary>The identities in the order they are tried; see the remarks on <see cref="Identities"/>.</summary>

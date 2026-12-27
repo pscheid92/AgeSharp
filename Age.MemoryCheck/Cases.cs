@@ -125,6 +125,7 @@ internal static class Cases
         Refusing("an X25519 key as a plugin's key", given => PluginIdentity.Parse(given.Text("X25519 key"))),
         Refusing("an X25519 key as a recipient", given => Recipients.ParseOne(given.Text("X25519 key"))),
         Refusing("an X25519 key as a plugin's recipient", given => PluginRecipient.Parse(given.Text("X25519 key"))),
+        Refusing("an identity file with a line after its key that is none", given => Identities.Parse($"{given.Text("X25519 key")}\nnot a key\n")),
         Refusing("an ssh-ed25519 key as an ssh-rsa key", given => SshRsaIdentity.Parse(given.Text("ed25519_plain")), KnownCopies.SshKeyFile("ed25519_plain")),
         Refusing("an ssh-rsa key as an ssh-ed25519 key", given => SshEd25519Identity.Parse(given.Text("rsa_plain")), KnownCopies.SshKeyFile("rsa_plain")),
         Refusing("an ECDSA key", given => SshIdentity.Parse(given.Text("ecdsa_pkcs8"))),

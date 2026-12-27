@@ -27,11 +27,13 @@ itself:
 | `AgeEncrypt.Encrypt`, `EncryptDetached`, `EncryptReader` | `new Recipients(…).Encrypt`, `EncryptDetached`, `EncryptReader`, plus the `…Async` forms; armor is `AgeEncryptOptions.Armor` |
 | `AgeEncrypt.Decrypt`, `DecryptDetached`, `DecryptReader` | `new Identities(…).Decrypt`, `DecryptDetached`, `DecryptReader`, plus the `…Async` forms |
 | `AgeRandomAccess` | `Identities.DecryptReader` on a seekable, binary (not armored) stream returns a seekable reader |
+| `AgeHeader.Parse`; `Recipients`, `RecipientCount` | `AgeHeader.Read`; `Stanzas`, `Stanzas.Count`. `PayloadOffset` is a `long?`, null for an armored file |
 | `AgeLimits` | `AgeDecryptOptions` (`MaxHeaderBytes`, `MaxRecipientStanzas`, `MaxStanzaArguments`, `MaxArmorLineBytes`, `RequireArmor`); `MaxHeaderLineBytes` is gone, and `MaxArmorLineBytes` defaults to 1 KiB (was 64 KiB) |
 | `AgeKeygen.Generate`, `GeneratePq` | `X25519Identity.Generate`, `MlKem768X25519Identity.Generate` |
 | `AgeKeygen.ParseIdentity`, `ParsePqIdentity`, `ParseRecipient`, `ParsePqRecipient` | each type's `Parse`, or `Identities.ParseOne` and `Recipients.ParseOne` for a key of any type |
 | `AgeKeygen.ParseIdentityFile`, `ParseRecipientsFile` | `Identities.Parse`, `Recipients.Parse` |
 | `AgeKeygen.ParseSshIdentity`, `ParseSshRecipient` | `SshIdentity.Parse`, which returns an `IIdentityWithRecipient`, so `.Recipient` needs no cast (a protected key is an `EncryptedSshIdentity`, decrypted only when needed); `SshEd25519Recipient.Parse`, `SshRsaRecipient.Parse` |
+| `new PluginRecipient(…)`, `new PluginIdentity(…)` | `PluginRecipient.Parse`, `PluginIdentity.Parse` |
 | `AgeKeygen.DecryptIdentityFile` | `EncryptedIdentityFile`, decrypted the first time it is needed |
 | `AgeKeygen.EncryptIdentityFile` | encrypt the file's text to a `Passphrase` with `Recipients` |
 | `ScryptRecipient` | `Passphrase`, for encrypting and decrypting; its UTF-8 bytes are cleared by `Dispose`. The maximum work factor accepted is `Passphrase.MaxWorkFactor` (22) |
@@ -49,17 +51,23 @@ now says why nothing matched: `StanzaTypes` lists the stanza types in the file, 
 
 **Custom recipients and identities.**
 - `IRecipient.Wrap` returns a list of stanzas, and a recipient with labels implements
-  `IRecipientWithLabels`.
+  `IRecipientWithLabels`, which replaces the `Label` property.
 - `IIdentity.Unwrap`, which took one stanza and returned the file key as an array, is now
   `TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)`. It is called once per file with
   every stanza in the header, as in go-age, and writes the key into the caller's buffer. Several
   stanzas may be of your type, for other keys, so try each.
+- `IIdentity` is now an `IDisposable`. Its `Dispose` does nothing unless you write one.
 - An identity that knows its recipient implements `IIdentityWithRecipient`.
 
-**Plugins.** Every `IPluginCallbacks` method is now passed the plugin's name. A secret is
-asked for as `char[]`, and `null` cancels. Every passphrase prompt in the library takes a
-`Func<char[]?>`, whose characters are cleared once used; `null` cancels, which is an
-`AgeException` ("no passphrase was given for …").
+**Plugins.** Every `IPluginCallbacks` method is now passed the plugin's name.
+`RequestValue(prompt, secret)` is now two methods: `RequestValue`, for a value that is no secret,
+and `RequestSecret`, which returns a `char[]`. `null` cancels either. Every passphrase prompt in
+the library takes a `Func<char[]?>`, whose characters are cleared once used; `null` cancels, which
+is an `AgeException` ("no passphrase was given for …").
+
+`Recipients.Parse` and `Recipients.ParseOne` refuse a plugin's recipient unless they are given
+callbacks. Encrypting to it runs the program it names, and it may come from somebody else.
+`PluginRecipient.Parse` reads one without callbacks.
 
 ### New
 
@@ -78,7 +86,7 @@ asked for as `char[]`, and `null` cancels. Every passphrase prompt in the librar
   result is complete when they return; if the function throws, its exception comes out and
   the age file is left unfinished, so that it fails to decrypt.
 - **Headers, armor and file keys:**
-  - `AgeHeader.Read` and `ReadAsync` read a header on its own.
+  - `AgeHeader.ReadAsync` reads a header asynchronously, and `ToBytes` gives a detached header.
   - `Armor.Encode` and `Armor.Decode` read and write armor.
   - `Identities.UnwrapFileKey` and `FileKeyIdentity` extract a file key and decrypt with a
     known one, as go-age's `ExtractHeader` and `DecryptHeader` do (#121, #126).
@@ -103,7 +111,12 @@ Compared with preview.7, for the parts of the API that carried over.
 - A wrong passphrase for an `EncryptedIdentityFile` or a protected SSH key is
   `AgeIncorrectPassphraseException`, an `AgeAuthenticationException`. It was the base
   `AgeException`, so `catch (AgeException)` still catches it. An `EncryptedIdentityFile` not
-  encrypted to a passphrase is still `AgeAuthenticationException`, and now says only that.
+  encrypted to a passphrase is still `AgeAuthenticationException`, and now says only that. It
+  doesn't ask for a passphrase first.
+- Encrypting to an empty passphrase is an `AgeException` (was `ArgumentException`), like the other
+  mistakes that are found only when encrypting.
+- Disposing a key while another thread uses it ends that use in an `ObjectDisposedException`. The use
+  could go on with the cleared key, and a post-quantum key's `Recipient` be that of an all-zero key.
 - An `EncryptedIdentityFile` whose decrypted contents are not an identity file is
   `AgeFormatException` (was a raw `FormatException`).
 - A null argument to a `Parse` method or to `TryUnwrap` is an `ArgumentNullException`
@@ -145,7 +158,8 @@ Compared with preview.7, for the parts of the API that carried over.
 - A file that does not start with an age version line is "not an age file", as go-age's
   "unexpected intro", whatever it is and however it is read. A picture was only "non-ASCII
   byte 0x89 in header", and text without a line end "no trailing newline". "unsupported
-  version" is kept for `age-encryption.org/` lines.
+  version" is kept for `age-encryption.org/` lines. The error shows 22 characters of the file's
+  first line at most, as go-age's does. It showed the whole line.
 - An identity given in the wrong place is no longer repeated in the error: a key file where the
   encrypted file belongs, or one that was never encrypted given to `EncryptedIdentityFile`; a
   key on a line of the header that is no stanza; and a key where armor begins. The message
@@ -257,6 +271,8 @@ Compared with preview.7, for the parts of the API that carried over.
   didn't clear. BouncyCastle's random generator kept it; the key now comes from .NET's.
 - The tagged recipients' P-256 exchange runs in constant time on the platform's
   `ECDiffieHellman`. BouncyCastle's is kept for the browser (#135).
+- The package has the licence notice of `filippo.io/hpke`, which the tagged recipients' key
+  encapsulation is ported from (`THIRD-PARTY-NOTICES.txt`).
 - The README's examples start from post-quantum keys (`MlKem768X25519Identity`).
 - On nuget.org, the README no longer opens with raw HTML, and all its links work. Its header
   example no longer crashes on a stanza without arguments.

@@ -23,8 +23,9 @@ namespace Age.Tests.Interop;
 /// <para>
 /// <c>Recipients.ParseOne</c>, <c>Identities.ParseOne</c>, and <c>Recipients.Parse</c> and
 /// <c>Identities.Parse</c> on SSH, tagged or plugin lines are not compared: they follow go-age's
-/// <c>age</c> command, whose parsing is not part of its library. The file parsers are compared on
-/// files of native keys (X25519 and ML-KEM-768-X25519), comments, blank lines and junk.
+/// <c>age</c> command, whose parsing is not part of its library (plugin recipients only for a
+/// caller that allows plugins). The file parsers are compared on files of native keys (X25519 and
+/// ML-KEM-768-X25519), comments, blank lines and junk.
 /// </para>
 /// </remarks>
 public class GoAgeParsingTests

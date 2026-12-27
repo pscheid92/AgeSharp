@@ -147,7 +147,7 @@ public class RecipientsFileTests
     public void ParseRecipientsFile_PluginNameStartingWithPq_ParsesAsPlugin()
     {
         var recipient = Bech32.Encode("age1pqtest", [0x01, 0x02, 0x03]);
-        var parsed = Recipients.Parse($"{recipient}\n");
+        var parsed = Recipients.Parse($"{recipient}\n", new NoUser());
         Assert.Single(parsed);
         Assert.IsType<PluginRecipient>(parsed[0]);
     }
