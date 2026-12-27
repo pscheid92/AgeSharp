@@ -11,8 +11,8 @@ namespace Age.Tests.Interop;
 /// <summary>
 /// Interop with Rust's <c>rage</c>, the second implementation AgeSharp must agree with, in the
 /// shape of <see cref="InteropTests"/>. Every test skips cleanly when rage is not on PATH.
-/// rage 0.12 has no built-in mlkem768x25519 recipients (it looks for age-plugin-pq), so
-/// post-quantum interop is Go's alone.
+/// The post-quantum tests need rage 0.13 or later: with an earlier one they fail, because it
+/// can't read an <c>AGE-SECRET-KEY-PQ-1…</c> identity.
 /// </summary>
 public class RageInteropTests
 {
@@ -151,6 +151,56 @@ public class RageInteropTests
 
         Assert.Equal(plaintext, AgeUnderTest.Decrypt(ciphertext, first.Identity));
         Assert.Equal(plaintext, AgeUnderTest.Decrypt(ciphertext, second.Identity));
+    }
+
+    // --- ML-KEM-768-X25519: both directions, binary + armored ---
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MlKem_EncryptWithCSharp_DecryptWithRage(bool armored)
+    {
+        Skip.IfNot(RageCli.Available, "rage CLI not found on PATH");
+
+        var identity = AgeUnderTest.GeneratePostQuantum();
+        var plaintext = MakePlaintext(131072);
+
+        var ciphertext = AgeUnderTest.Encrypt(plaintext, armored, identity.Recipient);
+
+        Assert.Equal(plaintext, RageCli.Decrypt(identity.Identity + "\n", ciphertext));
+    }
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MlKem_EncryptWithRage_DecryptWithCSharp(bool armored)
+    {
+        Skip.IfNot(RageCli.Available, "rage CLI not found on PATH");
+
+        var identity = AgeUnderTest.GeneratePostQuantum();
+        var plaintext = MakePlaintext(131072);
+
+        var ciphertext = RageCli.Encrypt(plaintext, armored, identity.Recipient);
+
+        Assert.Equal(plaintext, AgeUnderTest.Decrypt(ciphertext, identity.Identity));
+    }
+
+    // rage keeps to the same policy as go-age and AgeSharp. Its error names the label that differs,
+    // which tells this refusal from any other.
+    [SkippableFact]
+    public void MixedPqAndClassicRecipients_RejectedByBothImplementations()
+    {
+        Skip.IfNot(RageCli.Available, "rage CLI not found on PATH");
+
+        var x25519 = AgeUnderTest.GenerateX25519();
+        var pq = AgeUnderTest.GeneratePostQuantum();
+        var plaintext = MakePlaintext(64);
+
+        Assert.Throws<AgeUnderTest.Refused>(() =>
+            AgeUnderTest.Encrypt(plaintext, armored: false, x25519.Recipient, pq.Recipient));
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            RageCli.Encrypt(plaintext, armored: false, x25519.Recipient, pq.Recipient));
+        Assert.Contains("postquantum", refusal.Message);
     }
 
     // --- SSH Ed25519, both directions ---
