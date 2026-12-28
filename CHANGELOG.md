@@ -4,6 +4,33 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
+## Unreleased
+
+### Fixed
+
+- **`Recipients.ParseOne` could repeat part of a secret key:** its error quoted text that it did not
+  recognise. Given a line from the middle of an SSH private key, as when a pasted file is parsed line by
+  line, it put that line in the message. It no longer repeats the text, but says what a recipient looks
+  like. `Recipients.Parse` never repeated a line.
+
+### Changed
+
+- **Clearer errors for recipients:** `Recipients.Parse` says when a line holds a secret key, still without
+  repeating it. `Parse` and `ParseOne` say so when they refuse an SSH key for what stands in front of it,
+  such as `authorized_keys` options.
+- **Mixing post-quantum and classical recipients:** the error names one of each, shortened, so that the one
+  in the way can be found in a long list. Recipients with other differing labels are named too.
+- **Empty input:** the error speaks of rewinding a stream only when the stream has data before its position,
+  no longer for an empty file.
+
+### Documentation
+
+- The README shows how to save a generated key (`ToSecretString`, never `ToString`), how to encrypt and
+  decrypt files, how to write a passphrase-protected key file and how to change its passphrase.
+- It says what was missing: a stream from `DecryptReader` is verified only as far as it is read, scrypt's
+  memory adds up over several files, and what holds for streams, threads and cancellation.
+- `IIdentity.TryUnwrap`: throw, rather than return false, when a key service does not answer.
+
 ## 1.0.0-rc.1 — 2026-12-28
 
 Changes since `v0.2.0-preview.7`, from #108 on.

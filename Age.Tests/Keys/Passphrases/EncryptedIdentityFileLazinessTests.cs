@@ -77,7 +77,7 @@ public class EncryptedIdentityFileLazinessTests
         { "not encrypted", key => Encoding.UTF8.GetBytes(key.ToSecretString()),
             typeof(AgeFormatException), "not an age file: its first line holds what looks like an identity (a secret key), so it is not shown" },
         { "empty", _ => [],
-            typeof(AgeFormatException), "empty input: no age header (a stream written to just before must be rewound to be read)" },
+            typeof(AgeFormatException), "empty input: no age header" },
         { "cut off in its header", key => Protect(key.ToSecretString(), armor: false)[..60],
             typeof(AgeFormatException), "unexpected end of stream (no trailing newline)" },
         { "encrypted to a passphrase and to a key", key => WithAStanzaMore(Protect(key.ToSecretString(), armor: false)),

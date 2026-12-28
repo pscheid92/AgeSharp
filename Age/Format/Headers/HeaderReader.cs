@@ -1,3 +1,5 @@
+using AgeSharp.Format.Armor;
+
 namespace AgeSharp.Format.Headers;
 
 /// <summary>
@@ -22,6 +24,13 @@ internal sealed class HeaderReader(Stream stream, AgeDecryptOptions? options = n
     /// <summary>All raw header bytes read so far: what the MAC is computed over.</summary>
     public ReadOnlySpan<byte> RawBytes =>
         _framer.RawBytes;
+
+    /// <summary>
+    /// Whether the caller's stream has data before its position. If it had none left to read, it was
+    /// most likely written to and not rewound, whereas an empty file is at 0.
+    /// </summary>
+    public bool IsPastTheStart =>
+        (stream is PeekableStream peekable ? peekable.Source : stream) is { CanSeek: true, Position: > 0 };
 
     /// <summary>The next header line without its LF, or null at the end.</summary>
     /// <exception cref="AgeFormatException">The line breaks the header's rules.</exception>

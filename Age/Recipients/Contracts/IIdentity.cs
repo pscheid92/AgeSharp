@@ -43,9 +43,18 @@ public interface IIdentity : IDisposable
     /// has a copy of the key to forget to clear.
     /// </para>
     /// <para>
-    /// Returning false must stay cheap and must not throw: decryption tries every identity, so
-    /// declining is the common case. Throw only when a stanza is addressed to this identity and
-    /// is malformed.
+    /// Return false only when no stanza is for this identity. That is the common case, as decryption
+    /// tries one identity after another, so it should be cheap.
+    /// </para>
+    /// <para>
+    /// Throw when you cannot tell, or cannot finish: the service that holds the key does not answer,
+    /// the user cancels, or a stanza of yours is malformed. False would be reported as "no identity
+    /// matched", which blames the file. The exception, of whatever type, reaches the caller of
+    /// <c>Decrypt</c> unchanged, and the identities after this one are not tried.
+    /// </para>
+    /// <para>
+    /// Called on the thread that decrypts, also by the asynchronous methods. When several threads
+    /// share this identity, it is called by them at the same time.
     /// </para>
     /// </remarks>
     /// <exception cref="AgeFormatException">A stanza is addressed to this identity but is malformed.</exception>

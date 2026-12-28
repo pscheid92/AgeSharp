@@ -22,7 +22,8 @@ namespace AgeSharp;
 /// <para>
 /// An exception from a handler, a <c>Wrap</c> or a <c>TryUnwrap</c> is reported to the client
 /// as that key's error, with its message; an identity that returns false is simply not the one
-/// for that file. An instance runs one session at a time.
+/// for that file. As in go-age, a <c>TryUnwrap</c> that throws ends the search for that file: the
+/// client's other identities of this plugin are not asked. An instance runs one session at a time.
 /// </para>
 /// </remarks>
 public sealed class AgePlugin
@@ -122,10 +123,11 @@ public sealed class AgePlugin
     /// </summary>
     /// <remarks>
     /// The exit codes are go-age's: 0 when the session completed (an identity that matched
-    /// nothing included), 1 when the protocol failed, 2 when it broke while a recipient or
-    /// identity talked to the user, 3 when a recipient or identity failed and the client was
-    /// told, 4 when no known state machine was named. Other arguments are the plugin's own: a
-    /// plugin that takes some, to generate keys say, handles them before calling this.
+    /// nothing, or whose <c>TryUnwrap</c> threw, included), 1 when the protocol failed, 2 when it
+    /// broke while a recipient or identity talked to the user, 3 when a recipient failed to wrap or
+    /// a handler refused a key, and the client was told, 4 when no known state machine was named.
+    /// Other arguments are the plugin's own: a plugin that takes some, to generate keys say,
+    /// handles them before calling this.
     /// </remarks>
     public int Run(string[] args) =>
         Run(args, Console.OpenStandardInput(), Console.OpenStandardOutput(), Console.Error);

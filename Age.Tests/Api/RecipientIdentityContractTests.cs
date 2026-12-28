@@ -60,7 +60,8 @@ public class RecipientIdentityContractTests
         Assert.Equal(Plaintext, Decrypt(Encrypt(a, b), identity));
     }
 
-    // The refusal names both sets, each in a stable order.
+    // The refusal names both recipients and their sets, each in a stable order. One of a type
+    // that is not AgeSharp's is named by its type only: its text may be anything, a secret too.
     [Fact]
     public void RecipientsWithDifferentLabels_AreNamedInTheRefusal()
     {
@@ -71,8 +72,9 @@ public class RecipientIdentityContractTests
         var ex = Assert.Throws<AgeException>(() => Encrypt(a, b));
         var unlabelled = Assert.Throws<AgeException>(() => Encrypt(b, identity.Recipient));
 
-        Assert.Equal("cannot mix recipients with different security labels: \"acme\", \"hardware\" and \"globex\"", ex.Message);
-        Assert.Equal("cannot mix recipients with different security labels: \"globex\" and none", unlabelled.Message);
+        Assert.Equal("cannot mix recipients with different security labels: LabelledRecipient (\"acme\", \"hardware\") and LabelledRecipient (\"globex\")", ex.Message);
+        var key = identity.Recipient.ToString();
+        Assert.Equal($"cannot mix recipients with different security labels: LabelledRecipient (\"globex\") and {key[..16]}…{key[^8..]} (none)", unlabelled.Message);
     }
 
     [Theory]
@@ -279,6 +281,8 @@ public class RecipientIdentityContractTests
         public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) => inner.Wrap(fileKey);
 
         public LabelledStanzas WrapWithLabels(ReadOnlySpan<byte> fileKey) => new(inner.Wrap(fileKey), labels);
+
+        public override string ToString() => "a secret";
     }
 
     private sealed class NullRecipient : IRecipient
@@ -308,6 +312,45 @@ public class RecipientIdentityContractTests
     private static string SshKey(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", name));
 
+    // How an identity that asks a remote service says that it cannot tell whether a file is for it:
+    // returning false would end in "no identity matched", which blames the file.
+    [Fact]
+    public async Task AnIdentityThatThrows_EndsTheDecryptionWithItsException()
+    {
+        using var alice = X25519Identity.Generate();
+        var file = Encrypt(alice.Recipient);
+        var outage = new TimeoutException("the key service does not answer");
+        var after = new CountingIdentity();
+        var with = new Identities(new FailingIdentity(outage), after);
+
+        Assert.Same(outage, Assert.Throws<TimeoutException>(() => with.Decrypt(file)));
+        Assert.Same(outage, Assert.Throws<TimeoutException>(() => with.DecryptReader(new MemoryStream(file))));
+        Assert.Same(outage, await Assert.ThrowsAsync<TimeoutException>(() => with.DecryptAsync(new MemoryStream(file), new MemoryStream())));
+        Assert.Equal(0, after.Calls);
+    }
+
+    // One of AgeSharp's own identities is tried first, so the failing one is not asked.
+    [Fact]
+    public void AnIdentityThatThrows_IsNotAskedForAFileAnotherOneOpens()
+    {
+        using var alice = X25519Identity.Generate();
+
+        var with = new Identities(new FailingIdentity(new TimeoutException()), alice);
+
+        Assert.Equal(Plaintext, with.Decrypt(Encrypt(alice.Recipient)));
+    }
+
+    [Fact]
+    public void ARecipientThatThrows_EndsTheEncryptionWithItsException_BeforeAnythingIsWritten()
+    {
+        var outage = new TimeoutException("the key service does not answer");
+        var written = new MemoryStream();
+
+        Assert.Same(outage, Assert.Throws<TimeoutException>(
+            () => new Recipients(new FailingRecipient(outage)).Encrypt(new MemoryStream(Plaintext), written)));
+        Assert.Equal(0, written.Length);
+    }
+
     private static byte[] Encrypt(params IRecipient[] recipients)
     {
         using var output = new MemoryStream();
@@ -320,5 +363,26 @@ public class RecipientIdentityContractTests
         using var output = new MemoryStream();
         new Identities(identity).Decrypt(new MemoryStream(ciphertext), output);
         return output.ToArray();
+    }
+
+    private sealed class FailingIdentity(Exception failure) : IIdentity
+    {
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => throw failure;
+    }
+
+    private sealed class CountingIdentity : IIdentity
+    {
+        public int Calls { get; private set; }
+
+        public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
+        {
+            Calls++;
+            return false;
+        }
+    }
+
+    private sealed class FailingRecipient(Exception failure) : IRecipient
+    {
+        public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) => throw failure;
     }
 }

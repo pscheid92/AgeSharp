@@ -72,6 +72,12 @@ public class PluginIdentityRecipientTests
         Assert.DoesNotContain(identityString, recipient.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
+    // As when it cannot be mixed with another recipient: shortened like a key, it would lose the name.
+    [Fact]
+    public void ItsRecipient_IsNamedInFullInAnError() =>
+        Assert.Equal("PluginRecipient(yubikey, from identity)",
+                     KeyText.Describe(PluginIdentity.Parse(MakePluginIdentity("yubikey")).Recipient));
+
     // The plugin's requests while wrapping reach the callbacks the identity was parsed with.
     [Fact]
     public void ItsRecipient_TalksToTheUserThroughTheIdentitysCallbacks()

@@ -84,12 +84,13 @@ public class RecipientsFileTests
     }
 
     // A recipients file is where a secret key gets pasted by mistake, and messages end up in
-    // logs: the error names the line by number, as an identity file's does and as go-age's does.
+    // logs: the error names the line by number, as an identity file's does and as go-age's does,
+    // and says what the line holds, as go-age's command does ("apparent identity found").
     [Theory]
     [InlineData("x25519")]
     [InlineData("post-quantum")]
     [InlineData("plugin")]
-    public void ParseRecipientsFile_ASecretKeyOnALine_IsNotRepeatedInTheError(string kind)
+    public void ParseRecipientsFile_ASecretKeyOnALine_IsNamedAsOneButNotRepeated(string kind)
     {
         using var x25519 = X25519Identity.Generate();
         using var postQuantum = MlKem768X25519Identity.Generate();
@@ -103,16 +104,68 @@ public class RecipientsFileTests
 
         var ex = Assert.Throws<FormatException>(() => Recipients.Parse($"# team\n{x25519.Recipient}\n{secret}\n"));
 
-        Assert.Equal("recipients file, line 3: unrecognized recipient", ex.Message);
+        Assert.Equal("recipients file, line 3: unrecognized recipient: this is an identity (a secret key), " +
+            "not a recipient; its recipient is what to encrypt to", ex.Message);
         Assert.DoesNotContain(secret[..24], ex.ToString(), StringComparison.Ordinal);
     }
 
-    // One recipient is the caller's own string, which the error may name.
+    // Refused as go-age's command refuses it, though SshEd25519Recipient.Parse, like its library, reads
+    // the line. What comes before the key is not repeated: it can be a command with a password in it.
+    [Theory]
+    [InlineData("no-pty,command=\"backup --token hunter2\" ")]
+    [InlineData("  ")]
+    [InlineData("\t")]
+    public void AnSshKeyWithSomethingInFrontOfIt_IsRefusedSayingSo(string before)
+    {
+        var key = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", "ed25519_plain.pub")).Trim();
+        const string why = "unrecognized recipient: this is an SSH public key with something in front of it, " +
+            "such as authorized_keys options; give it from \"ssh-\" on";
+
+        var one = Assert.Throws<FormatException>(() => Recipients.ParseOne(before + key));
+        var file = Assert.Throws<FormatException>(() => Recipients.Parse($"# team\n{before}{key}\n"));
+
+        Assert.Equal(why, one.Message);
+        Assert.Equal($"recipients file, line 2: {why}", file.Message);
+        Assert.Single(Recipients.Parse(key));
+    }
+
+    // Other text is not taken for a key: an SSH key of a type age has none for, or a mere mention.
+    [Theory]
+    [InlineData("ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY=")]
+    [InlineData("see ssh-ed25519 keys")]
+    [InlineData(" # indented comment")]
+    public void AnyOtherLine_IsToldWhatARecipientLooksLike(string line)
+    {
+        var ex = Assert.Throws<FormatException>(() => Recipients.Parse($"{line}\n"));
+
+        Assert.Equal("recipients file, line 1: unrecognized recipient: a recipient starts with age1, ssh-ed25519 or ssh-rsa", ex.Message);
+    }
+
+    // Not repeated by ParseOne either: it may be called for each line of a file.
     [Fact]
-    public void ParseOne_AnUnrecognizedRecipient_IsNamed()
+    public void ParseOne_AnUnrecognizedRecipient_IsNotRepeated()
     {
         var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne("NOT-A-VALID-RECIPIENT"));
-        Assert.Equal("unrecognized recipient: \"NOT-A-VALID-RECIPIENT\"", ex.Message);
+        Assert.Equal("unrecognized recipient: a recipient starts with age1, ssh-ed25519 or ssh-rsa", ex.Message);
+    }
+
+    // A private key pasted into the list and read line by line: only its first and last line say
+    // that it is one.
+    [Theory]
+    [InlineData("ed25519_plain")]
+    [InlineData("rsa_legacy_pem")]
+    public void ALineOfAnSshPrivateKey_IsNotRepeated(string name)
+    {
+        var pem = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", name));
+
+        foreach (var line in pem.Where(line => line.Length > 0))
+        {
+            var one = Assert.Throws<FormatException>(() => Recipients.ParseOne(line));
+            var file = Assert.Throws<FormatException>(() => Recipients.Parse(line));
+
+            Assert.DoesNotContain(line, one.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(line, file.ToString(), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

@@ -12,6 +12,9 @@ internal sealed class PeekableStream(Stream source) : Stream
     private int _start;
     private int _end;
 
+    /// <summary>The caller's stream, which this one reads.</summary>
+    public Stream Source => source;
+
     /// <summary>
     /// The next <paramref name="count"/> bytes without consuming them: fewer if the source ends
     /// first. Reads from the source only what is not already looked at.

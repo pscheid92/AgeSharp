@@ -58,8 +58,8 @@ public class NewcomerMistakesTests
         Assert.Contains("is not printable ASCII", Assert.Throws<FormatException>(() => X25519Identity.Parse(" " + identity.ToSecretString()[1..])).Message, StringComparison.Ordinal);
     }
 
-    // ParseOne names a recipient it cannot read, which is the caller's own text, but not a
-    // secret key given in its place: that would put the key in a log.
+    // A secret key given in place of a recipient is named as one, never repeated: that would put
+    // the key in a log.
     [Fact]
     public void AnIdentityParsedAsARecipient_IsNotRepeated()
     {
@@ -90,11 +90,11 @@ public class NewcomerMistakesTests
     }
 
     [Fact]
-    public void ARecipientParseOneCannotRead_IsStillNamed()
+    public void ARecipientParseOneCannotRead_IsToldWhatOneLooksLike()
     {
         var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne("NOT-A-VALID-RECIPIENT"));
 
-        Assert.Equal("unrecognized recipient: \"NOT-A-VALID-RECIPIENT\"", ex.Message);
+        Assert.Equal("unrecognized recipient: a recipient starts with age1, ssh-ed25519 or ssh-rsa", ex.Message);
     }
 
     [Fact]
@@ -114,18 +114,59 @@ public class NewcomerMistakesTests
         Assert.Contains("SshIdentity.Parse", ex.Message, StringComparison.Ordinal);
     }
 
-    // What a stream written to and not rewound gives.
-    [Fact]
-    public void EmptyInput_SaysAStreamMayNeedRewinding()
+    public static TheoryData<string, Func<Identities, Stream, Task>> WaysToReadAHeader => new()
     {
+        { "Decrypt", (with, file) => { with.Decrypt(file, new MemoryStream()); return Task.CompletedTask; } },
+        { "DecryptAsync", (with, file) => with.DecryptAsync(file, new MemoryStream()) },
+        { "DecryptReader", (with, file) => { with.DecryptReader(file); return Task.CompletedTask; } },
+        { "DecryptReaderAsync", async (with, file) => await with.DecryptReaderAsync(file) },
+        { "DecryptDetached", (with, file) => { with.DecryptDetached(file, new MemoryStream(), new MemoryStream()); return Task.CompletedTask; } },
+        { "AgeHeader.Read", (_, file) => { AgeHeader.Read(file); return Task.CompletedTask; } },
+    };
+
+    // What a stream written to and not rewound gives.
+    [Theory]
+    [MemberData(nameof(WaysToReadAHeader))]
+    public async Task AStreamReadFromItsEnd_IsSaidToNeedRewinding(string way, Func<Identities, Stream, Task> read)
+    {
+        Assert.NotEmpty(way);
         using var identity = X25519Identity.Generate();
         var encrypted = new MemoryStream();
         new Recipients(identity.Recipient).Encrypt(new MemoryStream("x"u8.ToArray()), encrypted);
 
-        var ex = Assert.Throws<AgeFormatException>(() => new Identities(identity).Decrypt(encrypted, new MemoryStream()));
+        var ex = await Assert.ThrowsAsync<AgeFormatException>(() => read(new Identities(identity), encrypted));
 
-        Assert.StartsWith("empty input: no age header", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("rewound", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("empty input: no age header (the stream is at its end: one written to just before must be rewound to be read)", ex.Message);
+    }
+
+    // An empty file is the user's, who has no stream to rewind.
+    [Theory]
+    [MemberData(nameof(WaysToReadAHeader))]
+    public async Task AnEmptyFile_IsOnlyCalledEmpty(string way, Func<Identities, Stream, Task> read)
+    {
+        Assert.NotEmpty(way);
+        using var identity = X25519Identity.Generate();
+
+        var ex = await Assert.ThrowsAsync<AgeFormatException>(() => read(new Identities(identity), new MemoryStream()));
+
+        Assert.Equal("empty input: no age header", ex.Message);
+    }
+
+    // In a long recipients file, which one is in the way is the question.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MixingPostQuantumAndClassical_NamesOneOfEach(bool classicalFirst)
+    {
+        using var classical = X25519Identity.Generate();
+        using var postQuantum = MlKem768X25519Identity.Generate();
+        var (old, pq) = (classical.Recipient.ToString(), postQuantum.Recipient.ToString());
+        var to = Recipients.Parse(classicalFirst ? $"{old}\n{pq}\n" : $"{pq}\n{old}\n");
+
+        var ex = Assert.Throws<AgeException>(() => to.Encrypt("x"u8));
+
+        Assert.Equal($"cannot mix post-quantum and classical recipients ({pq[..16]}…{pq[^8..]} and {old[..16]}…{old[^8..]}): " +
+                     "the file would be readable by a quantum computer, so the post-quantum recipient buys nothing", ex.Message);
     }
 
     [Fact]

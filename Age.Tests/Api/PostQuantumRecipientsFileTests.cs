@@ -68,7 +68,18 @@ public class PostQuantumRecipientsFileTests
     {
         var ex = Assert.Throws<FormatException>(() => Recipients.ParsePostQuantum($"{Pq()}\nAGE-SECRET-KEY-1QQQ\n"));
 
-        Assert.Equal("recipients file, line 2: unrecognized recipient", ex.Message);
+        Assert.StartsWith("recipients file, line 2: unrecognized recipient: this is an identity (a secret key)", ex.Message, StringComparison.Ordinal);
+    }
+
+    // Not told to start the line with an SSH key's type, which this file refuses.
+    [Theory]
+    [InlineData("bob")]
+    [InlineData("no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA")]
+    public void AnyOtherLine_IsToldWhatAPostQuantumRecipientLooksLike(string line)
+    {
+        var ex = Assert.Throws<FormatException>(() => Recipients.ParsePostQuantum($"{Pq()}\n{line}\n"));
+
+        Assert.Equal("recipients file, line 2: unrecognized recipient: a post-quantum recipient starts with age1pq1", ex.Message);
     }
 
     [Fact]
