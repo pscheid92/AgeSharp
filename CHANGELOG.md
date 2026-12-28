@@ -4,7 +4,9 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
-## Unreleased
+## 1.0.0-rc.2 — 2026-12-28
+
+Changes since 1.0.0-rc.1. The public API is the same.
 
 ### Fixed
 
@@ -17,7 +19,7 @@ since the last release is collected under "Unreleased".
 
 - **Clearer errors for recipients:** `Recipients.Parse` says when a line holds a secret key, still without
   repeating it. `Parse` and `ParseOne` say so when they refuse an SSH key for what stands in front of it,
-  such as `authorized_keys` options.
+  such as `authorized_keys` options. `ParsePostQuantum` says that a recipient starts with `age1pq1`.
 - **Mixing post-quantum and classical recipients:** the error names one of each, shortened, so that the one
   in the way can be found in a long list. Recipients with other differing labels are named too.
 - **Empty input:** the error speaks of rewinding a stream only when the stream has data before its position,
