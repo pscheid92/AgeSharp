@@ -19,39 +19,14 @@ says what its cryptography is built from and how to report a vulnerability.
 
 ## Features
 
-- **Post-quantum** ML-KEM-768-X25519 hybrid keys (`age1pq1…`), the default in go-age from v1.4.0
-- All the other standard recipient types: X25519, scrypt/passphrase, SSH-Ed25519, SSH-RSA
-- **Hardware keys**: tagged P-256 and P-256 + ML-KEM-768 recipients (`age1tag1…`, `age1tagpq1…`), encryption only
-- **Plugin protocol** — interoperates with `age-plugin-*` binaries, and writes them (`AgePlugin`)
-- Encrypt to multiple recipients
-- ASCII armor, detected when decrypting from any stream, pipes and network streams included
-- Streaming encryption and decryption across all APIs — memory is bounded
-  by a single 64 KiB chunk buffer regardless of input size (1 GiB file uses
-  the same working set as a 1 MB file)
-- Async throughout: `EncryptAsync`, `DecryptAsync`, `DecryptReaderAsync` and the detached
-  forms read and write the caller's streams asynchronously
-- Pull-based streaming (`EncryptReader` / `DecryptReader`) returns a readable
-  `Stream` for pipe-and-forget use cases, and push-based streaming (`Encrypt` / `Decrypt`
-  with a function that writes) hands that function a writable one
-- Detached header APIs (`EncryptDetached` / `DecryptDetached`)
-- Random-access decryption: `DecryptReader` over a seekable binary file returns a seekable
-  stream
-- Header inspection without decryption (`AgeHeader.Read`)
-- Standalone armor conversion (`Armor.Encode` / `Armor.Decode`)
-- Encrypted identity files (passphrase-protected), asked for their passphrase only when needed
-- Recipients file parsing (`-R` style files with comments)
-- File-key extraction and injection (`AgeHeader.ToBytes`, `Identities.UnwrapFileKey`,
-  `FileKeyIdentity`), as go-age's `ExtractHeader` and `DecryptHeader`
-- Errors that say what went wrong: format or authentication, and, when nothing matched, why
-  each identity didn't
-- Fully interoperable — files produced by AgeSharp decrypt with `age`, `rage`, and vice versa
-- **Runs in Blazor WebAssembly** — automatically uses a managed
-  ChaCha20-Poly1305 backend in the browser, where the platform cipher is
-  unavailable. The exceptions: of passphrase-protected SSH keys, only ssh-ed25519
-  keys protected with `aes256-gcm@openssh.com` or `chacha20-poly1305@openssh.com`
-  decrypt there — not `ssh-keygen`'s default AES-CTR, and no ssh-rsa key; and the
-  tagged recipients' P-256 exchange, constant-time elsewhere, runs on
-  BouncyCastle's managed P-256, which is not
+- Every standard recipient type: post-quantum ML-KEM-768-X25519 hybrid keys (`age1pq1…`), X25519,
+  passphrases, SSH keys, and hardware keys' tagged recipients (encryption only)
+- Files from AgeSharp decrypt with `age` and `rage`, and theirs with AgeSharp
+- Streaming, synchronous and asynchronous: a 1 GiB file takes no more memory than a 1 MB one
+- Random access to large encrypted files, ASCII armor, detached headers and file keys
+- `age-plugin-*` binaries as recipients and identities, and a base for writing your own
+- Errors that say what is wrong, and why no key opened a file
+- Runs in [Blazor WebAssembly](#blazor-webassembly), with a few exceptions
 
 ## Installation
 
@@ -81,6 +56,57 @@ encrypted.Position = 0;
 using var decrypted = new MemoryStream();
 new Identities(identity).Decrypt(encrypted, decrypted);
 ```
+
+### Save and load keys
+
+An identity's `ToSecretString()` gives the secret key as text. A recipient's text is its `ToString()`:
+
+```csharp
+using var identity = MlKem768X25519Identity.Generate();
+
+File.WriteAllText("key.txt", identity.ToSecretString() + "\n");      // the secret key: keep it private
+File.WriteAllText("recipient.txt", identity.Recipient + "\n");      // the public key: give it to anyone
+
+using var with = Identities.Parse(File.ReadAllText("key.txt"));
+var to = Recipients.Parse(File.ReadAllText("recipient.txt"));
+```
+
+Never save `identity.ToString()`: so that no log ever holds a secret key, it is only a short
+description, and the key could not be recovered from it. The two files are what `age-keygen` writes
+and `age -i` and `age -R` read. On Linux and macOS, `File.WriteAllText` lets other users of the computer
+read a new file; `FileStreamOptions.UnixCreateMode` creates one that only you can read. To protect the key with a passphrase, see
+[Passphrase-protected identity files](#passphrase-protected-identity-files); for a single key or
+other kinds of keys, [Parse existing keys](#parse-existing-keys).
+
+### Encrypt and decrypt files
+
+Plaintext is written as it is verified, a chunk at a time. When a later chunk turns out to be damaged,
+`Decrypt` throws, but the output already holds what came before. So decrypt to a temporary file, and
+move it into place once `Decrypt` has returned:
+
+```csharp
+static void DecryptFile(Identities with, string source, string target)
+{
+    var partial = target + ".partial";
+
+    try
+    {
+        using (var input = File.OpenRead(source))
+        using (var output = File.Create(partial))
+            with.Decrypt(input, output);
+
+        File.Move(partial, target, overwrite: true);
+    }
+    catch
+    {
+        File.Delete(partial);
+        throw;
+    }
+}
+```
+
+Do the same when you encrypt, with `to.Encrypt(input, output)`. AgeSharp doesn't delete what a failed or
+cancelled call has written: here an unfinished file, which fails to decrypt.
 
 ### Passphrase encryption
 
@@ -200,16 +226,20 @@ convert them with `ssh-keygen -p`.
 The examples above use post-quantum keys (ML-KEM-768 hybridised with X25519, which go-age
 calls `HybridIdentity` and `HybridRecipient`), as go-age's `age-keygen` generates by default
 from v1.4.0 on: a file encrypted to one stays secret
-against a future quantum computer. X25519 keys (`age1…`, `AGE-SECRET-KEY-1…`) are smaller,
-and are still read and written:
+against a future quantum computer. `age` reads them from v1.3.0 on, and `rage` from 0.13.0 on.
+X25519 keys (`age1…`, `AGE-SECRET-KEY-1…`) are smaller and work with every version:
 
 ```csharp
 using var identity = X25519Identity.Generate();   // AGE-SECRET-KEY-1…
 new Recipients(identity.Recipient).Encrypt(input, encrypted);
 ```
 
-A file is encrypted either to post-quantum recipients only or to classical ones only: mixing
-them would leave the file as weak as its classical recipients, so it is refused.
+Unless somebody has to read your files with an older version, take post-quantum keys: `age` warns about
+files encrypted to the others.
+
+A file is encrypted either to post-quantum recipients only or to classical ones only, SSH keys
+included: mixing them would leave the file as weak as its classical recipients, so it is refused. For
+people with keys of both kinds, write two files.
 
 ### Hardware keys (tagged recipients)
 
@@ -249,6 +279,21 @@ using var decryptedStream = new Identities(identity).DecryptReader(ciphertext);
 decryptedStream.CopyTo(outputStream);
 ```
 
+**Read a decrypted stream to its end before you rely on it.** Only what has been read is verified, so
+damage further on, or a file cut short, goes unnoticed until then. Code that reads for you may stop
+early: .NET's `TarReader` stops at the archive's end mark, and when the stream can seek, it jumps over
+entries you skip. Read the rest yourself:
+
+```csharp
+using var plaintext = new Identities(identity).DecryptReader(archive);
+
+TarFile.ExtractToDirectory(plaintext, temporaryFolder, overwriteFiles: false);
+plaintext.CopyTo(Stream.Null);                    // throws if the rest is damaged or missing
+Directory.Move(temporaryFolder, targetFolder);    // if anything throws, delete temporaryFolder instead
+```
+
+To have all of a file verified when you skip parts of it, decrypt it to a file first.
+
 ### Push-based streaming
 
 For code that writes to a stream, such as a serializer, an archive or a download. Pass a
@@ -270,9 +315,11 @@ same exception and leaves the result unfinished: an age file that ends there fai
 Plaintext written before the call returns is unconfirmed, since a truncated file is found out
 only at its end.
 
-`Encrypt` and `Decrypt` take a function that is not async. Dispose a `GZipStream` or
-`StreamWriter` you put on top before the function returns, so that all of it is written; it
-needs no `leaveOpen`, since disposing the stream you were given does nothing.
+`Encrypt` and `Decrypt` take a function that is not async.
+
+In all four, dispose a `GZipStream` or `StreamWriter` you put on top before the function returns.
+Otherwise the end of its data is missing, and nothing reports it. It needs no `leaveOpen`, since
+disposing the stream you were given does nothing.
 
 ### Detached headers
 
@@ -306,14 +353,16 @@ plaintext.ReadExactly(buffer);
 - Opening it decrypts the final chunk, so the length is authenticated and a truncated file is
   refused at once.
 - A read that fails leaves the position where it was.
-- The reader moves the file stream's position, so use one reader per thread.
+- Only the chunks you read, and the final one, are verified.
+- The reader moves the file stream's position, so each thread needs its own reader and its own file
+  stream.
 - Armored files are read front to back, as is any stream that cannot seek: making armor
   seekable would mean decoding the whole file into memory.
 
 ### Header inspection
 
 Read the header of an encrypted file without decrypting it. Nothing in it is authenticated: that
-takes the file key, so an identity.
+takes the file key, so an identity. To decrypt from the same stream afterwards, rewind it first.
 
 ```csharp
 var header = AgeHeader.Read(stream);    // or await AgeHeader.ReadAsync(stream)
@@ -354,18 +403,17 @@ key that has no passphrase; `SshIdentity.Parse` reads one that has.
 
 A single key read from a file needs its line ending trimmed (`File.ReadAllText(path).Trim()`):
 as in go-age, an age key with whitespace in it is refused. An SSH public key line is read
-with or without one, as `authorized_keys` lines are. `Recipients.Parse` and
-`Identities.Parse` read whole files, comments and blank lines included.
-
-An `Identities` set parsed from a file owns its keys: disposing it clears them.
-Identities you build a set from stay yours to dispose. What "clears" covers is in
-[Secrets in memory](#secrets-in-memory).
+with or without one. `Recipients.Parse` and
+`Identities.Parse` read whole files, comments and blank lines included. Both ways of parsing
+recipients refuse an `authorized_keys` line with options in front of the key, as `age` does: give them
+the line from `ssh-` on.
 
 ### Passphrase-protected identity files
 
 An identity file encrypted to a passphrase, as `age -p` writes one, is an identity in its own
 right. It asks for its passphrase only when a file is tried against it, and AgeSharp's own
-identities are tried first. Of several such files, each asks in turn until one opens the file:
+identities are tried first. Once unlocked it stays so, so use one instance for many files; after a wrong
+passphrase, the next use asks again. Of several such files, each asks in turn until one opens the file:
 
 ```csharp
 using var keys = new EncryptedIdentityFile(File.ReadAllBytes("keys.age"), () => PromptForPassphrase());
@@ -374,12 +422,38 @@ new Identities(keys).Decrypt(input, output);
 IReadOnlyList<IRecipient> mine = keys.GetRecipients();   // for encrypting to your own keys
 ```
 
-The characters the callback returns are cleared once used. To write such a file, encrypt the
-identity file to a `Passphrase`:
+The characters the callback returns are cleared once used. `GetRecipients` asks for the passphrase if
+nothing has yet, so it is also the way to ask early, before you start several threads, say. To encrypt
+without asking, keep the recipient beside the file, as below.
+
+An encrypted identity file starts with `age-encryption.org/` or, armored, with
+`-----BEGIN AGE ENCRYPTED FILE-----`; an ordinary one is text that `Identities.Parse` reads.
+
+To write such a file, encrypt the identity file to a `Passphrase`:
 
 ```csharp
+using var identity = MlKem768X25519Identity.Generate();
 using var passphrase = new Passphrase(characters);
-var protectedKeys = new Recipients(passphrase).Encrypt(System.Text.Encoding.UTF8.GetBytes(identityFileText));
+
+var text = System.Text.Encoding.UTF8.GetBytes(identity.ToSecretString() + "\n");
+File.WriteAllBytes("keys.age", new Recipients(passphrase).Encrypt(text));
+CryptographicOperations.ZeroMemory(text);
+File.WriteAllText("recipient.txt", identity.Recipient + "\n");
+```
+
+The recipient is no secret, but whoever can change that file can read what you encrypt from then on.
+
+To change its passphrase, decrypt it as an ordinary file and encrypt it again. A wrong old passphrase is
+a `NoIdentityMatchException` here:
+
+```csharp
+using var oldPassphrase = new Passphrase(oldCharacters);
+using var newPassphrase = new Passphrase(newCharacters);
+
+byte[] text = new Identities(oldPassphrase).Decrypt(File.ReadAllBytes("keys.age"));
+File.WriteAllBytes("keys.age.partial", new Recipients(newPassphrase).Encrypt(text));
+File.Move("keys.age.partial", "keys.age", overwrite: true);
+CryptographicOperations.ZeroMemory(text);
 ```
 
 ### File keys
@@ -430,7 +504,8 @@ client with no user interface; so is a callback that throws. `Waiting` is called
 has kept the operation waiting five seconds, usually for a touch. A plugin's security labels
 (`postquantum`, say) are passed on, so its stanzas mix only with recipients that declare the same.
 
-`Recipients.Parse` and `Recipients.ParseOne` refuse a plugin's recipient unless you pass callbacks:
+`Recipients.Parse` and `Recipients.ParseOne` refuse a plugin's recipient, with a `FormatException`,
+unless you pass callbacks:
 
 ```csharp
 var team = Recipients.Parse(File.ReadAllText("recipients.txt"), new Prompts());
@@ -458,8 +533,8 @@ plugin.HandleIdentityAsRecipient(data => new FroodIdentity(plugin, data).Recipie
 if (args is ["keygen"])
 {
     var key = NewFroodKey();
+    Console.WriteLine($"# public key: {plugin.EncodeRecipient(key.Public)}");   // a comment, so the output is an identity file
     Console.WriteLine(plugin.EncodeIdentity(key.Secret));
-    Console.WriteLine(plugin.EncodeRecipient(key.Public));
     return 0;
 }
 
@@ -469,7 +544,8 @@ return plugin.Run(args);   // --age-plugin=recipient-v1 or identity-v1, from the
 From inside `Wrap` or `TryUnwrap`, a recipient or identity talks to the user through the client
 with `plugin.DisplayMessage`, `RequestValue`, `RequestSecret` and `Confirm`. An exception thrown
 there, or by a handler, is reported to the client as that key's error; an identity that returns
-false is not the one for the file. A recipient's labels (`IRecipientWithLabels`) are passed on, and a
+false is not the one for the file. As in go-age, an identity that throws ends the search for that file,
+so the user's other identities of your plugin are not asked. A recipient's labels (`IRecipientWithLabels`) are passed on, and a
 client that does not take labels gets an error for that recipient rather than a stanza without them.
 The exit codes are go-age's.
 
@@ -499,6 +575,7 @@ public class MyIdentity : IIdentity
         {
             // Unwrap the stanza using your custom scheme. If it is for this
             // key, write the 16-byte file key into fileKey and return true.
+            // stanza.Args and stanza.Body.Span hold what Wrap put there.
             if (stanza.Type == "MyType" && TryOpen(stanza, fileKey))
                 return true;
         }
@@ -508,6 +585,12 @@ public class MyIdentity : IIdentity
 }
 ```
 
+Return false only when the file is not for this key. When you can't tell, because the service that
+holds the key doesn't answer, say, **throw**: false would be reported as "no identity matched", which
+blames the file. The exception, of whatever type, comes out of `Decrypt` as it is, and the identities
+after this one are not tried. One thrown by `Wrap` comes out of `Encrypt`, before anything is
+written.
+
 A recipient whose files must not be mixed with others (as post-quantum ones must
 not be mixed with classical ones) implements `IRecipientWithLabels` and returns
 its labels with its stanzas; every recipient of a file must carry the same set.
@@ -516,12 +599,41 @@ other's labels, so it implements `IRecipientWithLabels` too. With `IRecipient`
 alone they are lost without an error, and a post-quantum recipient could share a
 file with a classical one.
 
-An identity that knows its recipient implements `IIdentityWithRecipient`.
+An identity that knows its recipient implements `IIdentityWithRecipient`. One that holds a secret
+declares its own `Dispose`, to clear it; `IIdentity` has one that does nothing, so others need none.
 
 When decrypting, AgeSharp's own identities (X25519, ML-KEM-768-X25519, scrypt) are
 tried before any other, whatever order they are passed in, as in the Go
 implementation. A custom, SSH or plugin identity, which may ask the user for a
 passphrase or a touch, is asked only if none of those opens the file.
+
+### Streams, threads and cancellation
+
+- **Dispose** the keys and passphrases you create: that [clears them](#secrets-in-memory). A set from
+  `Identities.Parse` owns its keys, so dispose the set. A set you build from keys doesn't, and needn't be
+  disposed. A `Recipients` set holds nothing to dispose.
+- **Streams** you pass in stay open: AgeSharp never disposes them. `Encrypt` and `Decrypt` read their
+  input from where the stream stands to its end, so rewind a stream you have just written. After an
+  exception it can stand anywhere. Exceptions your streams throw come out unchanged.
+- **Threads** can share keys, `Recipients` and `Identities`, each with its own streams. An identity
+  that asks for its passphrase asks once, and the others wait. A plugin runs once for each file, so its
+  callbacks can be called by several threads at the same time. Those, and key types of your own, have to
+  allow it themselves.
+- **Cancelling** an `…Async` method ends it with an `OperationCanceledException` and leaves the output
+  unfinished. It does not interrupt the work on the keys: scrypt, a plugin or a prompt runs to its end
+  first.
+
+### Blazor WebAssembly
+
+AgeSharp uses a managed ChaCha20-Poly1305 in the browser, where the platform has none. You need to do
+nothing for it. What differs there:
+
+- Of SSH keys protected with a passphrase, only ssh-ed25519 ones protected with
+  `aes256-gcm@openssh.com` or `chacha20-poly1305@openssh.com` can be decrypted. `ssh-keygen` protects
+  keys with AES-CTR by default, which can't. SSH keys without a passphrase work.
+- Plugins don't work, since a browser starts no programs.
+- The tagged recipients' P-256 exchange is constant-time elsewhere, but not in the browser, where it
+  runs on BouncyCastle's managed P-256.
 
 ### Secrets in memory
 
@@ -560,6 +672,9 @@ Whatever is wrong with a file, a protected key or a plugin is an `AgeException`:
 Parsing a key, recipient or identity from text throws `FormatException`, as .NET's own
 `Parse` methods do.
 
+`AgeFormatException` covers files that aren't age files as well as damaged ones. Its message says what
+was found, but no property tells the two apart.
+
 A wrong passphrase shows up in one of two ways, depending on what it protects:
 
 - **A file encrypted with a passphrase:** `NoIdentityMatchException`, as in go-age, since a
@@ -582,10 +697,8 @@ catch (AgeIncorrectPassphraseException)
 }
 ```
 
-Decrypting from one stream into another writes each chunk once it is verified, so when a
-later chunk fails, the output already holds the plaintext before it. Write to a temporary
-file and move it into place once decryption has finished, or decrypt to memory, if a
-partial result must never be seen.
+A failed `Decrypt` may have written part of the plaintext:
+[Encrypt and decrypt files](#encrypt-and-decrypt-files) shows how never to use such a part.
 
 When no identity opens a file, `NoIdentityMatchException` says what the file holds
 (`StanzaTypes`) and why each identity, in the order tried, did not open it (`Mismatches`).
@@ -632,14 +745,19 @@ input that is not armored.
 
 The limits above bound memory, not time. What a header asks for is up to whoever wrote the file, and
 that work is done before anything in the file is authenticated. So where strangers send the files, to
-a server for example, lower two limits (the times are from an Apple M2):
+a server for example, lower one of these two limits if you decrypt with a passphrase or an SSH key. X25519
+and post-quantum keys are fast enough without. The times are from an Apple M2:
 
 - **`MaxWorkFactor`, for a passphrase.** Each step doubles the time and the memory scrypt takes: at
   18, the default for encrypting, under a second and 256 MiB; at 20, about 3 seconds and 1 GiB; at
-  22, the highest accepted by default, 4 GiB.
+  22, the highest accepted by default, 4 GiB. Below 18 you refuse what `age -p` writes. .NET frees that memory only some time later, so files
+  decrypted in a row add up: at 18, a process took 330 MB for one file and 870 MB for twelve. Where
+  memory is short, decrypt one file at a time and set .NET's `GCHeapHardLimit`, or decrypt in a
+  process of its own.
 - **`MaxRecipientStanzas`, for an SSH key.** All 1024 stanzas of a file can claim to be for your key,
   and each one takes an operation with it. Such a file, of 712 KiB, kept a 4096-bit RSA key busy for
-  47 seconds.
+  47 seconds. A key type of your own that is slow to try needs it too. The limit is also the number of
+  recipients that an honest file can have.
 
 ```csharp
 using var passphrase = new Passphrase(characters) { MaxWorkFactor = 18 };
@@ -647,6 +765,9 @@ new Identities(passphrase).Decrypt(input, output);
 
 with.Decrypt(input, output, new AgeDecryptOptions { MaxRecipientStanzas = 16 });
 ```
+
+No limit covers the size of the plaintext, so limit what you write, or the upload itself. And a file that
+decrypts is whole, but that does not say who made it: anyone who has your recipient can encrypt to it.
 
 ## Command line
 

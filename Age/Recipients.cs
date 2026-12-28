@@ -38,7 +38,17 @@ namespace AgeSharp;
 /// <see cref="AgeException"/>, as go-age returns an error for it.
 /// </para>
 /// <para>
-/// Encrypting does not dispose the streams it is given, nor the recipients.
+/// Encrypting does not dispose the streams it is given, nor the recipients. It reads the plaintext
+/// from its stream's position to the end.
+/// </para>
+/// <para>
+/// Several threads can encrypt to one set at the same time, each with its own streams, as long as
+/// any recipient type and plugin callbacks of your own allow it.
+/// </para>
+/// <para>
+/// When encrypting fails or is cancelled, what has been written stays, an unfinished file that fails
+/// to decrypt. An exception that a stream or a recipient of your own throws reaches the caller
+/// unchanged.
 /// </para>
 /// </remarks>
 public sealed class Recipients : IReadOnlyList<IRecipient>
@@ -98,7 +108,11 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <para>
     /// A line that is no recipient is named by its number, never by its content, as an identity
     /// file's is and as go-age does: such a line is often a secret key pasted into the wrong
-    /// file, and messages end up in logs.
+    /// file, and messages end up in logs. The error does say that it is a secret key.
+    /// </para>
+    /// <para>
+    /// An SSH public key must start its line, as go-age's command requires: a line of an
+    /// <c>authorized_keys</c> file with options in front of the key is refused.
     /// </para>
     /// </remarks>
     /// <param name="text">The file's contents.</param>
@@ -129,11 +143,12 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     public static Recipients ParsePostQuantum(string text) =>
         ParseFile(text, ParsePostQuantumOne);
 
-    // A line of a post-quantum recipients file: null when it is no recipient at all.
+    // A line of a post-quantum recipients file: null when it is a secret key, which ParseFile says.
     private static IRecipient? ParsePostQuantumOne(string line) =>
         ParseKnown(line, plugins: null) switch
         {
-            null => null,
+            null when KeyText.HoldsASecretKey(line) => null,
+            null => throw new FormatException("unrecognized recipient: a post-quantum recipient starts with age1pq1"),
             MlKem768X25519Recipient recipient => recipient,
             MlKem768P256TagRecipient => throw new FormatException(
                 "only age1pq1 recipients are read here, as go-age's ParsePostQuantumRecipients reads them; " +
@@ -169,7 +184,8 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
                 throw new FormatException($"recipients file, line {lineNumber}: {ex.Message}", ex);
             }
 
-            parsed.Add(recipient ?? throw new FormatException($"recipients file, line {lineNumber}: unrecognized recipient"));
+            parsed.Add(recipient ?? throw new FormatException(
+                $"recipients file, line {lineNumber}: unrecognized recipient: {KeyText.NotARecipientLine(line)}"));
         }
 
         if (parsed.Count == 0)
@@ -182,12 +198,20 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// <summary>
     /// Parses one recipient of any type: X25519 (<c>age1…</c>), ML-KEM-768-X25519
     /// (<c>age1pq1…</c>), the two tagged types (<c>age1tag1…</c>, <c>age1tagpq1…</c>), an SSH
-    /// public key (an <c>ssh-ed25519</c> or <c>ssh-rsa</c> <c>authorized_keys</c> line), or, where
+    /// public key (<c>ssh-ed25519 AAAA…</c> or <c>ssh-rsa AAAA…</c>, with or without a comment), or, where
     /// <paramref name="plugins"/> is given, a plugin's (<c>age1name1…</c>).
     /// </summary>
     /// <remarks>
     /// Encrypting to a plugin's recipient runs the program <c>age-plugin-name</c>, and whoever gave
     /// you the recipient chose the name, so a caller that wants plugins has to say so.
+    /// <para>
+    /// An SSH key with <c>authorized_keys</c> options in front of it is refused, as go-age's command
+    /// refuses it; <see cref="SshEd25519Recipient.Parse"/> and <see cref="SshRsaRecipient.Parse"/>
+    /// read such a line.
+    /// </para>
+    /// <para>
+    /// The error for text that is no recipient does not repeat it, as it can be part of a secret key.
+    /// </para>
     /// </remarks>
     /// <param name="s">The recipient's text form.</param>
     /// <param name="plugins">Allows a plugin's recipient, and lets the plugin talk to the user.</param>
@@ -196,10 +220,11 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     {
         ArgumentNullException.ThrowIfNull(s);
 
-        // The argument is named, being the caller's own, unless it is a secret key given in the
-        // wrong place: that would put the key in a log.
-        return ParseAllowed(s, plugins) ?? throw new FormatException(
-            $"unrecognized recipient: {(KeyText.NotARecipient(s) is var why && why.Length > 0 ? why : UntrustedText.Quote(s))}");
+        if (ParseAllowed(s, plugins) is { } recipient)
+            return recipient;
+
+        var why = KeyText.NotARecipient(s);
+        throw new FormatException($"unrecognized recipient: {(why.Length > 0 ? why : KeyText.NotARecipientLine(s))}");
     }
 
     // As ParseKnown, but a plugin's recipient only for a caller that allows plugins. Parsed all the

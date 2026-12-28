@@ -141,19 +141,14 @@ public class UntrustedTextInErrorsTests
     // --- a recipient --------------------------------------------------------------------------
 
     [Fact]
-    public void ARecipientOfNoKnownType_IsQuotedInTheError()
+    public void ARecipientOfNoKnownType_IsNotRepeated()
     {
-        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(Hostile + "evil"));
+        foreach (var text in new[] { Hostile + "evil", new string('x', 5_000) })
+        {
+            var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(text));
 
-        Assert.Equal("unrecognized recipient: \"\\x1b[2J\\x1b]0;owned\\x07evil\"", ex.Message);
-    }
-
-    [Fact]
-    public void AVeryLongRecipientOfNoKnownType_DoesNotMakeAVeryLongMessage()
-    {
-        var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(new string('x', 5_000)));
-
-        Assert.Equal($"unrecognized recipient: \"{new string('x', UntrustedText.Limit)}…\" (5000 characters)", ex.Message);
+            Assert.Equal("unrecognized recipient: a recipient starts with age1, ssh-ed25519 or ssh-rsa", ex.Message);
+        }
     }
 
     // --- an SSH key ---------------------------------------------------------------------------

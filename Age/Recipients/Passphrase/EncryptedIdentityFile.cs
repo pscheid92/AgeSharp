@@ -38,7 +38,9 @@ public sealed class EncryptedIdentityFile : IIdentity
     /// <param name="contents">The encrypted file, binary or armored. Ciphertext, so copied but not treated as secret.</param>
     /// <param name="passphrase">
     /// Asked once, when the file is first needed, and again only if that attempt failed. The
-    /// characters it returns are cleared once used, so return a fresh array; null cancels.
+    /// characters it returns are cleared once used, so return a fresh array; null cancels. An
+    /// exception it throws is the inner exception of an <see cref="AgeException"/>, but an
+    /// <see cref="OperationCanceledException"/> comes out as it is.
     /// </param>
     /// <param name="plugins">Lets plugin identities in the file talk to the user.</param>
     /// <exception cref="ArgumentNullException"><paramref name="passphrase"/> is null.</exception>
@@ -51,7 +53,9 @@ public sealed class EncryptedIdentityFile : IIdentity
 
     /// <summary>
     /// The recipients of the identities in the file, for encrypting to keys you hold. Decrypts
-    /// the file if it has not been, asking for the passphrase.
+    /// the file if it has not been, asking for the passphrase. To encrypt without asking, keep the
+    /// recipients somewhere outside the file. Calling this is also the way to ask early, before several
+    /// threads start decrypting, say.
     /// </summary>
     /// <exception cref="AgeIncorrectPassphraseException">The passphrase is wrong.</exception>
     /// <exception cref="AgeAuthenticationException">The file is not encrypted to a passphrase, or it is damaged.</exception>

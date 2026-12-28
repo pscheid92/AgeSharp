@@ -58,8 +58,8 @@ public class NewcomerMistakesTests
         Assert.Contains("is not printable ASCII", Assert.Throws<FormatException>(() => X25519Identity.Parse(" " + identity.ToSecretString()[1..])).Message, StringComparison.Ordinal);
     }
 
-    // ParseOne names a recipient it cannot read, which is the caller's own text, but not a
-    // secret key given in its place: that would put the key in a log.
+    // A secret key given in place of a recipient is named as one, never repeated: that would put
+    // the key in a log.
     [Fact]
     public void AnIdentityParsedAsARecipient_IsNotRepeated()
     {
@@ -90,11 +90,11 @@ public class NewcomerMistakesTests
     }
 
     [Fact]
-    public void ARecipientParseOneCannotRead_IsStillNamed()
+    public void ARecipientParseOneCannotRead_IsToldWhatOneLooksLike()
     {
         var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne("NOT-A-VALID-RECIPIENT"));
 
-        Assert.Equal("unrecognized recipient: \"NOT-A-VALID-RECIPIENT\"", ex.Message);
+        Assert.Equal("unrecognized recipient: a recipient starts with age1, ssh-ed25519 or ssh-rsa", ex.Message);
     }
 
     [Fact]

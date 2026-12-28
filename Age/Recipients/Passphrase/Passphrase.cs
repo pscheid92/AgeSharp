@@ -24,6 +24,11 @@ namespace AgeSharp;
 /// factor is the file's to choose, so without a bound a file could demand any amount of work
 /// before its passphrase is even checked.
 /// </para>
+/// <para>
+/// Each file encrypted or decrypted takes a new block of memory, 256 MiB at work factor 18 and twice
+/// as much for each step, which is garbage afterwards. .NET frees it later, so several files in a row
+/// take more than one does.
+/// </para>
 /// </remarks>
 public sealed class Passphrase : IRecipientWithLabels, IIdentity
 {

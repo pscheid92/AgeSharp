@@ -13,6 +13,10 @@ namespace AgeSharp;
 public interface IRecipient
 {
     /// <summary>Wraps the file key. Called once per encryption.</summary>
+    /// <remarks>
+    /// An exception ends the encryption before anything is written, and reaches its caller unchanged.
+    /// When several threads share this recipient, it is called by them at the same time.
+    /// </remarks>
     /// <param name="fileKey">The 16-byte file key that protects the payload.</param>
     /// <returns>
     /// One or more stanzas, each with a <c>Type</c> naming the recipient kind and the <c>Args</c>

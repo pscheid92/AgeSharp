@@ -32,6 +32,15 @@ namespace AgeSharp;
 /// Disposing the set disposes the identities it parsed, clearing their keys. Identities passed
 /// in stay the caller's, as the streams do: decrypting disposes neither.
 /// </para>
+/// <para>
+/// Several threads can decrypt with one set at the same time, each with its own streams, as long as
+/// any identity type and plugin callbacks of your own allow it. An identity that asks for its
+/// passphrase asks once, and the other threads wait.
+/// </para>
+/// <para>
+/// An exception that a stream or an identity of your own throws reaches the caller unchanged. One
+/// from an identity also ends the search: those after it are not tried.
+/// </para>
 /// </remarks>
 public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
 {
@@ -269,6 +278,12 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// leaves <paramref name="ciphertext"/> open.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Only what has been read is verified. A file that is damaged or cut short further on is found
+    /// out when that part is read, so read to the end (until a read returns 0) before relying on the
+    /// file as a whole. A reader on top may stop before that: a <c>TarReader</c> stops at the archive's
+    /// end mark, and passes over the entries you skip without reading them when it can seek.
+    /// </para>
     /// <para>
     /// When <paramref name="ciphertext"/> can seek and is binary, so can the returned stream:
     /// its <see cref="Stream.Length"/> is the plaintext's, and it reads from any position,

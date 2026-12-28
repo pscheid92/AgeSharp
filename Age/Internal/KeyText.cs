@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AgeSharp.Crypto.Encodings;
 using AgeSharp.Ssh.Keys;
 
@@ -8,7 +9,7 @@ namespace AgeSharp.Internal;
 /// another, a whole file for one key) so that the error says which, and where it belongs.
 /// Only the words change: what is refused is refused as before.
 /// </summary>
-internal static class KeyText
+internal static partial class KeyText
 {
     private const string IdentityGivenAsARecipient =
         "this is an identity (a secret key), not a recipient; its recipient is what to encrypt to";
@@ -53,6 +54,20 @@ internal static class KeyText
         HoldsASecretKey(s) ? IdentityGivenAsARecipient
         : IsAFile(s) ? "this is a recipients file (comments or several lines), not one recipient; read it with Recipients.Parse"
         : "";
+
+    /// <summary>
+    /// What <see cref="Recipients"/> says of text it does not recognise. The text is never
+    /// repeated: it can be a line from the middle of a private key, which nothing tells from other text.
+    /// </summary>
+    public static string NotARecipientLine(string line) =>
+        HoldsASecretKey(line) ? IdentityGivenAsARecipient
+        : SshPublicKeyFurtherOn().IsMatch(line)
+            ? "this is an SSH public key with something in front of it, such as authorized_keys options; give it from \"ssh-\" on"
+            : "a recipient starts with age1, ssh-ed25519 or ssh-rsa";
+
+    // The base64 of every SSH public key starts with AAAA: the length of its type's name.
+    [GeneratedRegex(@"\sssh-(ed25519|rsa)\s+AAAA", RegexOptions.CultureInvariant)]
+    private static partial Regex SshPublicKeyFurtherOn();
 
     /// <summary>Refuses, in words that say so, a recipient parser's text that is an identity or a file.</summary>
     /// <exception cref="FormatException">The text is an identity, a private key, or a file.</exception>
