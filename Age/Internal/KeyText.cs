@@ -69,6 +69,23 @@ internal static partial class KeyText
     [GeneratedRegex(@"\sssh-(ed25519|rsa)\s+AAAA", RegexOptions.CultureInvariant)]
     private static partial Regex SshPublicKeyFurtherOn();
 
+    /// <summary>
+    /// A recipient's text, short enough for an error. The start says what kind of key it is; the end
+    /// tells keys of one kind apart, which the start alone does not for SSH keys
+    /// ("ssh-ed25519 AAAAC3Nz" is every Ed25519 key's).
+    /// </summary>
+    public static string Shortened(string recipient) =>
+        recipient.Length > 28 ? $"{recipient[..16]}…{recipient[^8..]}" : recipient;
+
+    /// <summary>
+    /// The recipient, for an error: its text, shortened, if its type is AgeSharp's. Another type is
+    /// named only, as its text may be anything, a secret included.
+    /// </summary>
+    public static string Describe(IRecipient recipient) =>
+        recipient.GetType().Assembly == typeof(KeyText).Assembly
+            ? Shortened(recipient.ToString() ?? "")
+            : recipient.GetType().Name;
+
     /// <summary>Refuses, in words that say so, a recipient parser's text that is an identity or a file.</summary>
     /// <exception cref="FormatException">The text is an identity, a private key, or a file.</exception>
     public static void RefuseWhatIsNotARecipient(string s)

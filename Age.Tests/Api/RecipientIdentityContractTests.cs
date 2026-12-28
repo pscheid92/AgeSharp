@@ -60,7 +60,8 @@ public class RecipientIdentityContractTests
         Assert.Equal(Plaintext, Decrypt(Encrypt(a, b), identity));
     }
 
-    // The refusal names both sets, each in a stable order.
+    // The refusal names both recipients and their sets, each in a stable order. One of a type
+    // that is not AgeSharp's is named by its type only: its text may be anything, a secret too.
     [Fact]
     public void RecipientsWithDifferentLabels_AreNamedInTheRefusal()
     {
@@ -71,8 +72,9 @@ public class RecipientIdentityContractTests
         var ex = Assert.Throws<AgeException>(() => Encrypt(a, b));
         var unlabelled = Assert.Throws<AgeException>(() => Encrypt(b, identity.Recipient));
 
-        Assert.Equal("cannot mix recipients with different security labels: \"acme\", \"hardware\" and \"globex\"", ex.Message);
-        Assert.Equal("cannot mix recipients with different security labels: \"globex\" and none", unlabelled.Message);
+        Assert.Equal("cannot mix recipients with different security labels: LabelledRecipient (\"acme\", \"hardware\") and LabelledRecipient (\"globex\")", ex.Message);
+        var key = identity.Recipient.ToString();
+        Assert.Equal($"cannot mix recipients with different security labels: LabelledRecipient (\"globex\") and {key[..16]}…{key[^8..]} (none)", unlabelled.Message);
     }
 
     [Theory]
@@ -279,6 +281,8 @@ public class RecipientIdentityContractTests
         public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) => inner.Wrap(fileKey);
 
         public LabelledStanzas WrapWithLabels(ReadOnlySpan<byte> fileKey) => new(inner.Wrap(fileKey), labels);
+
+        public override string ToString() => "a secret";
     }
 
     private sealed class NullRecipient : IRecipient

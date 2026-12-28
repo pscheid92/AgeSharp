@@ -18,6 +18,10 @@ since the last release is collected under "Unreleased".
 - **Clearer errors for recipients:** `Recipients.Parse` says when a line holds a secret key, still without
   repeating it. `Parse` and `ParseOne` say so when they refuse an SSH key for what stands in front of it,
   such as `authorized_keys` options.
+- **Mixing post-quantum and classical recipients:** the error names one of each, shortened, so that the one
+  in the way can be found in a long list. Recipients with other differing labels are named too.
+- **Empty input:** the error speaks of rewinding a stream only when the stream has data before its position,
+  no longer for an empty file.
 
 ### Documentation
 

@@ -51,7 +51,7 @@ internal static class IdentityMismatches
             if (identity is IIdentityWithRecipient { Recipient: { } recipient })
             {
                 var text = recipient.ToString() ?? "";
-                return text.Length == 0 ? name : $"{name} ({Shortened(text)})";
+                return text.Length == 0 ? name : $"{name} ({KeyText.Shortened(text)})";
             }
         }
         catch (Exception)
@@ -62,9 +62,4 @@ internal static class IdentityMismatches
 
         return name;
     }
-
-    // The start says what kind of key it is; the end tells keys of one kind apart, which the
-    // start alone does not for SSH keys ("ssh-ed25519 AAAAC3Nz" is every Ed25519 key's).
-    private static string Shortened(string recipient) =>
-        recipient.Length > 28 ? $"{recipient[..16]}…{recipient[^8..]}" : recipient;
 }

@@ -20,7 +20,9 @@ internal sealed class Header
     {
         var header = new Header();
 
-        var versionLine = reader.ReadLine() ?? throw new AgeFormatException("empty input: no age header (a stream written to just before must be rewound to be read)");
+        var versionLine = reader.ReadLine() ?? throw new AgeFormatException(reader.IsPastTheStart
+            ? "empty input: no age header (the stream is at its end: one written to just before must be rewound to be read)"
+            : "empty input: no age header");
 
         if (versionLine != VersionLine.V1)
             throw VersionLine.Refused(versionLine);

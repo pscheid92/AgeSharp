@@ -527,7 +527,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
             if (firstLabels is null)
                 firstLabels = labelSet;
             else if (!firstLabels.SetEquals(labelSet))
-                throw new AgeException(IncompatibleLabels(firstLabels, labelSet));
+                throw new AgeException(IncompatibleLabels(_members[0], firstLabels, recipient, labelSet));
 
             header.Stanzas.AddRange(stanzas);
 
@@ -545,20 +545,26 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     }
 
     /// <summary>
-    /// Explains a label mismatch, naming the consequence when post-quantum security is what was
-    /// lost. "Different security labels" is accurate but leaves the user to work out the cost.
+    /// Explains a label mismatch between two recipients, naming the consequence when post-quantum
+    /// security is what was lost. "Different security labels" is accurate but leaves the user to
+    /// work out the cost.
     /// </summary>
-    private static string IncompatibleLabels(HashSet<string> a, HashSet<string> b)
+    private static string IncompatibleLabels(IRecipient a, HashSet<string> labelsOfA, IRecipient b, HashSet<string> labelsOfB)
     {
         const string postQuantum = "postquantum";
 
-        if (a.Contains(postQuantum) != b.Contains(postQuantum))
-            return "cannot mix post-quantum and classical recipients: the file would be "
-                 + "readable by a quantum computer, so the post-quantum recipient buys nothing";
+        if (labelsOfA.Contains(postQuantum) != labelsOfB.Contains(postQuantum))
+        {
+            var (safe, classical) = labelsOfA.Contains(postQuantum) ? (a, b) : (b, a);
 
-        return $"cannot mix recipients with different security labels: {Describe(a)} and {Describe(b)}";
+            return $"cannot mix post-quantum and classical recipients ({KeyText.Describe(safe)} and {KeyText.Describe(classical)}): "
+                 + "the file would be readable by a quantum computer, so the post-quantum recipient buys nothing";
+        }
 
-        static string Describe(HashSet<string> labels) =>
+        return "cannot mix recipients with different security labels: "
+             + $"{KeyText.Describe(a)} ({Listed(labelsOfA)}) and {KeyText.Describe(b)} ({Listed(labelsOfB)})";
+
+        static string Listed(HashSet<string> labels) =>
             labels.Count == 0 ? "none" : string.Join(", ", labels.Order(StringComparer.Ordinal).Select(l => $"\"{l}\""));
     }
 }
