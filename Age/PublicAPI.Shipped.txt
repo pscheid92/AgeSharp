@@ -29,6 +29,22 @@ AgeSharp.AgeHeader.IsArmored.get -> bool
 AgeSharp.AgeHeader.PayloadOffset.get -> long?
 AgeSharp.AgeHeader.Stanzas.get -> System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>!
 AgeSharp.AgeHeader.ToBytes() -> byte[]!
+AgeSharp.AgeIncorrectPassphraseException
+AgeSharp.AgeIncorrectPassphraseException.AgeIncorrectPassphraseException(string! message) -> void
+AgeSharp.AgeIncorrectPassphraseException.AgeIncorrectPassphraseException(string! message, System.Exception! inner) -> void
+AgeSharp.AgePlugin
+AgeSharp.AgePlugin.AgePlugin(string! name) -> void
+AgeSharp.AgePlugin.Confirm(string! message, string! yes, string? no = null) -> bool
+AgeSharp.AgePlugin.DisplayMessage(string! message) -> void
+AgeSharp.AgePlugin.EncodeIdentity(System.ReadOnlySpan<byte> data) -> string!
+AgeSharp.AgePlugin.EncodeRecipient(System.ReadOnlySpan<byte> data) -> string!
+AgeSharp.AgePlugin.HandleIdentity(System.Func<byte[]!, AgeSharp.IIdentity!>! parse) -> void
+AgeSharp.AgePlugin.HandleIdentityAsRecipient(System.Func<byte[]!, AgeSharp.IRecipient!>! parse) -> void
+AgeSharp.AgePlugin.HandleRecipient(System.Func<byte[]!, AgeSharp.IRecipient!>! parse) -> void
+AgeSharp.AgePlugin.Name.get -> string!
+AgeSharp.AgePlugin.RequestSecret(string! prompt) -> char[]!
+AgeSharp.AgePlugin.RequestValue(string! prompt) -> string!
+AgeSharp.AgePlugin.Run(string![]! args) -> int
 AgeSharp.AgePluginException
 AgeSharp.AgePluginException.AgePluginException(string! message) -> void
 AgeSharp.AgePluginException.AgePluginException(string! message, System.Exception! inner) -> void
@@ -37,28 +53,31 @@ AgeSharp.EncryptedIdentityFile
 AgeSharp.EncryptedIdentityFile.Dispose() -> void
 AgeSharp.EncryptedIdentityFile.EncryptedIdentityFile(System.ReadOnlySpan<byte> contents, System.Func<char[]?>! passphrase, AgeSharp.IPluginCallbacks? plugins = null) -> void
 AgeSharp.EncryptedIdentityFile.GetRecipients() -> System.Collections.Generic.IReadOnlyList<AgeSharp.IRecipient!>!
-AgeSharp.EncryptedIdentityFile.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.EncryptedIdentityFile.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.EncryptedSshIdentity
 AgeSharp.EncryptedSshIdentity.Dispose() -> void
 AgeSharp.EncryptedSshIdentity.Recipient.get -> AgeSharp.IRecipient!
-AgeSharp.EncryptedSshIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.EncryptedSshIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.FileKey
 AgeSharp.FileKey.Bytes.get -> System.ReadOnlySpan<byte>
 AgeSharp.FileKey.Dispose() -> void
 AgeSharp.FileKeyIdentity
 AgeSharp.FileKeyIdentity.Dispose() -> void
 AgeSharp.FileKeyIdentity.FileKeyIdentity(AgeSharp.FileKey! fileKey) -> void
-AgeSharp.FileKeyIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.FileKeyIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.Identities
 AgeSharp.Identities.Count.get -> int
+AgeSharp.Identities.Decrypt(System.Action<System.IO.Stream!>! writeCiphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> void
+AgeSharp.Identities.Decrypt(System.Func<System.IO.Stream!, System.Threading.Tasks.Task!>! writeCiphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> void
+AgeSharp.Identities.Decrypt(System.Func<System.IO.Stream!, System.Threading.Tasks.ValueTask>! writeCiphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> void
 AgeSharp.Identities.Decrypt(System.IO.Stream! ciphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> void
 AgeSharp.Identities.Decrypt(System.ReadOnlySpan<byte> ciphertext, AgeSharp.AgeDecryptOptions? options = null) -> byte[]!
+AgeSharp.Identities.DecryptAsync(System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! writeCiphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgeSharp.Identities.DecryptAsync(System.IO.Stream! ciphertext, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgeSharp.Identities.DecryptDetached(System.IO.Stream! header, System.IO.Stream! payload, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> void
 AgeSharp.Identities.DecryptDetachedAsync(System.IO.Stream! header, System.IO.Stream! payload, System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgeSharp.Identities.DecryptReader(System.IO.Stream! ciphertext, AgeSharp.AgeDecryptOptions? options = null) -> System.IO.Stream!
 AgeSharp.Identities.DecryptReaderAsync(System.IO.Stream! ciphertext, AgeSharp.AgeDecryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Stream!>
-AgeSharp.Identities.DecryptWriter(System.IO.Stream! plaintext, AgeSharp.AgeDecryptOptions? options = null) -> System.IO.Stream!
 AgeSharp.Identities.Dispose() -> void
 AgeSharp.Identities.GetEnumerator() -> System.Collections.Generic.IEnumerator<AgeSharp.IIdentity!>!
 AgeSharp.Identities.Identities(params System.ReadOnlySpan<AgeSharp.IIdentity!> identities) -> void
@@ -75,7 +94,6 @@ AgeSharp.IdentityMismatchReason.DidNotMatch = 2 -> AgeSharp.IdentityMismatchReas
 AgeSharp.IdentityMismatchReason.NoStanzaForIt = 1 -> AgeSharp.IdentityMismatchReason
 AgeSharp.IdentityMismatchReason.NoStanzaOfItsType = 0 -> AgeSharp.IdentityMismatchReason
 AgeSharp.IIdentity
-AgeSharp.IIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
 AgeSharp.IIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.IIdentityWithRecipient
 AgeSharp.IIdentityWithRecipient.Recipient.get -> AgeSharp.IRecipient!
@@ -102,11 +120,12 @@ AgeSharp.MlKem768X25519Identity
 AgeSharp.MlKem768X25519Identity.Dispose() -> void
 AgeSharp.MlKem768X25519Identity.Recipient.get -> AgeSharp.MlKem768X25519Recipient!
 AgeSharp.MlKem768X25519Identity.ToSecretString() -> string!
-AgeSharp.MlKem768X25519Identity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.MlKem768X25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.MlKem768X25519Recipient
 AgeSharp.MlKem768X25519Recipient.Wrap(System.ReadOnlySpan<byte> fileKey) -> System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>!
 AgeSharp.MlKem768X25519Recipient.WrapWithLabels(System.ReadOnlySpan<byte> fileKey) -> AgeSharp.LabelledStanzas
 AgeSharp.NoIdentityMatchException
+AgeSharp.NoIdentityMatchException.IsIncorrectPassphrase.get -> bool
 AgeSharp.NoIdentityMatchException.Mismatches.get -> System.Collections.Generic.IReadOnlyList<AgeSharp.IdentityMismatch!>!
 AgeSharp.NoIdentityMatchException.NoIdentityMatchException(System.Collections.Generic.IReadOnlyList<string!>! stanzaTypes, System.Collections.Generic.IReadOnlyList<AgeSharp.IdentityMismatch!>! mismatches) -> void
 AgeSharp.NoIdentityMatchException.StanzaTypes.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -120,24 +139,28 @@ AgeSharp.Passphrase.Passphrase(string! passphrase) -> void
 AgeSharp.Passphrase.Passphrase(string! passphrase, int workFactor) -> void
 AgeSharp.Passphrase.Passphrase(System.ReadOnlySpan<char> passphrase) -> void
 AgeSharp.Passphrase.Passphrase(System.ReadOnlySpan<char> passphrase, int workFactor) -> void
-AgeSharp.Passphrase.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.Passphrase.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.Passphrase.Wrap(System.ReadOnlySpan<byte> fileKey) -> System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>!
+AgeSharp.Passphrase.WrapWithLabels(System.ReadOnlySpan<byte> fileKey) -> AgeSharp.LabelledStanzas
 AgeSharp.PluginIdentity
+AgeSharp.PluginIdentity.Recipient.get -> AgeSharp.PluginRecipient!
 AgeSharp.PluginIdentity.ToSecretString() -> string!
-AgeSharp.PluginIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
 AgeSharp.PluginIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.PluginRecipient
 AgeSharp.PluginRecipient.Wrap(System.ReadOnlySpan<byte> fileKey) -> System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>!
 AgeSharp.PluginRecipient.WrapWithLabels(System.ReadOnlySpan<byte> fileKey) -> AgeSharp.LabelledStanzas
 AgeSharp.Recipients
 AgeSharp.Recipients.Count.get -> int
+AgeSharp.Recipients.Encrypt(System.Action<System.IO.Stream!>! writePlaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> void
+AgeSharp.Recipients.Encrypt(System.Func<System.IO.Stream!, System.Threading.Tasks.Task!>! writePlaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> void
+AgeSharp.Recipients.Encrypt(System.Func<System.IO.Stream!, System.Threading.Tasks.ValueTask>! writePlaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> void
 AgeSharp.Recipients.Encrypt(System.IO.Stream! plaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> void
 AgeSharp.Recipients.Encrypt(System.ReadOnlySpan<byte> plaintext, AgeSharp.AgeEncryptOptions? options = null) -> byte[]!
+AgeSharp.Recipients.EncryptAsync(System.Func<System.IO.Stream!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! writePlaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgeSharp.Recipients.EncryptAsync(System.IO.Stream! plaintext, System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgeSharp.Recipients.EncryptDetached(System.IO.Stream! plaintext, System.IO.Stream! header, System.IO.Stream! payload) -> void
 AgeSharp.Recipients.EncryptDetachedAsync(System.IO.Stream! plaintext, System.IO.Stream! header, System.IO.Stream! payload, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgeSharp.Recipients.EncryptReader(System.IO.Stream! plaintext, AgeSharp.AgeEncryptOptions? options = null) -> System.IO.Stream!
-AgeSharp.Recipients.EncryptWriter(System.IO.Stream! ciphertext, AgeSharp.AgeEncryptOptions? options = null) -> System.IO.Stream!
 AgeSharp.Recipients.GetEnumerator() -> System.Collections.Generic.IEnumerator<AgeSharp.IRecipient!>!
 AgeSharp.Recipients.Recipients(params System.ReadOnlySpan<AgeSharp.IRecipient!> recipients) -> void
 AgeSharp.Recipients.Recipients(System.Collections.Generic.IEnumerable<AgeSharp.IRecipient!>! recipients) -> void
@@ -145,14 +168,14 @@ AgeSharp.Recipients.this[int index].get -> AgeSharp.IRecipient!
 AgeSharp.SshEd25519Identity
 AgeSharp.SshEd25519Identity.Dispose() -> void
 AgeSharp.SshEd25519Identity.Recipient.get -> AgeSharp.SshEd25519Recipient!
-AgeSharp.SshEd25519Identity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.SshEd25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.SshEd25519Recipient
 AgeSharp.SshEd25519Recipient.Wrap(System.ReadOnlySpan<byte> fileKey) -> System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>!
 AgeSharp.SshIdentity
 AgeSharp.SshRsaIdentity
 AgeSharp.SshRsaIdentity.Dispose() -> void
 AgeSharp.SshRsaIdentity.Recipient.get -> AgeSharp.SshRsaRecipient!
-AgeSharp.SshRsaIdentity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.SshRsaIdentity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.SshRsaRecipient
 AgeSharp.SshRsaRecipient.Wrap(System.ReadOnlySpan<byte> fileKey) -> System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>!
 AgeSharp.Stanza
@@ -164,7 +187,7 @@ AgeSharp.X25519Identity
 AgeSharp.X25519Identity.Dispose() -> void
 AgeSharp.X25519Identity.Recipient.get -> AgeSharp.X25519Recipient!
 AgeSharp.X25519Identity.ToSecretString() -> string!
-AgeSharp.X25519Identity.TryUnwrap(AgeSharp.Stanza! stanza, System.Span<byte> fileKey) -> bool
+AgeSharp.X25519Identity.TryUnwrap(System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>! stanzas, System.Span<byte> fileKey) -> bool
 AgeSharp.X25519Recipient
 AgeSharp.X25519Recipient.Wrap(System.ReadOnlySpan<byte> fileKey) -> System.Collections.Generic.IReadOnlyList<AgeSharp.Stanza!>!
 const AgeSharp.FileKey.Size = 16 -> int
@@ -196,13 +219,14 @@ static AgeSharp.PluginIdentity.Parse(string! s, AgeSharp.IPluginCallbacks? plugi
 static AgeSharp.PluginRecipient.Parse(string! s, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.PluginRecipient!
 static AgeSharp.Recipients.Parse(string! text, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.Recipients!
 static AgeSharp.Recipients.ParseOne(string! s, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.IRecipient!
+static AgeSharp.Recipients.ParsePostQuantum(string! text) -> AgeSharp.Recipients!
 static AgeSharp.SshEd25519Identity.Parse(string! pemText) -> AgeSharp.SshEd25519Identity!
-static AgeSharp.SshEd25519Recipient.Parse(string! authorizedKeysLine) -> AgeSharp.SshEd25519Recipient!
-static AgeSharp.SshIdentity.Parse(string! pemText) -> AgeSharp.IIdentity!
-static AgeSharp.SshIdentity.Parse(string! pemText, string! publicKey, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentity!
-static AgeSharp.SshIdentity.Parse(string! pemText, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentity!
+static AgeSharp.SshEd25519Recipient.Parse(string! authorizedKeys) -> AgeSharp.SshEd25519Recipient!
+static AgeSharp.SshIdentity.Parse(string! pemText) -> AgeSharp.IIdentityWithRecipient!
+static AgeSharp.SshIdentity.Parse(string! pemText, string! publicKey, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentityWithRecipient!
+static AgeSharp.SshIdentity.Parse(string! pemText, System.Func<char[]?>! passphrase) -> AgeSharp.IIdentityWithRecipient!
 static AgeSharp.SshRsaIdentity.Parse(string! pemText) -> AgeSharp.SshRsaIdentity!
-static AgeSharp.SshRsaRecipient.Parse(string! authorizedKeysLine) -> AgeSharp.SshRsaRecipient!
+static AgeSharp.SshRsaRecipient.Parse(string! authorizedKeys) -> AgeSharp.SshRsaRecipient!
 static AgeSharp.X25519Identity.Generate() -> AgeSharp.X25519Identity!
 static AgeSharp.X25519Identity.Parse(string! s) -> AgeSharp.X25519Identity!
 static AgeSharp.X25519Recipient.Parse(string! s) -> AgeSharp.X25519Recipient!

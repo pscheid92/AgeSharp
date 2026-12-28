@@ -1,10 +1,10 @@
 # Changelog
 
-Release notes for each published version are in the
-[GitHub releases](https://github.com/pscheid92/AgeSharp/releases). This file collects
-what has changed on `main` since the last one, so it can become the next release's notes.
+Each version's section here becomes its release notes; versions before 1.0.0-rc.1 have theirs in the
+[GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
+since the last release is collected under "Unreleased".
 
-## Unreleased
+## 1.0.0-rc.1 — 2026-12-28
 
 Changes since `v0.2.0-preview.7`, from #108 on.
 
