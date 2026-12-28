@@ -69,15 +69,39 @@ public class EncryptedIdentityFileLazinessTests
         Assert.Equal(Plaintext, new Identities(identityFile).Decrypt(file));
     }
 
-    [Fact]
-    public void AFileNotEncryptedToAPassphrase_IsSaid()
+    // What the file is, the file, and the error, whose type says whether it is malformed.
+    public static TheoryData<string, Func<X25519Identity, byte[]>, Type, string> FilesNoPassphraseOpens => new()
     {
-        using var key = X25519Identity.Generate();
-        var notPassphraseProtected = new Recipients(key.Recipient).Encrypt(Encoding.UTF8.GetBytes(key.ToSecretString()));
-        using var identityFile = new EncryptedIdentityFile(notPassphraseProtected, () => "pw".ToCharArray());
+        { "encrypted to a key", key => new Recipients(key.Recipient).Encrypt(Encoding.UTF8.GetBytes(key.ToSecretString())),
+            typeof(AgeAuthenticationException), "the identity file is not encrypted to a passphrase" },
+        { "not encrypted", key => Encoding.UTF8.GetBytes(key.ToSecretString()),
+            typeof(AgeFormatException), "not an age file: its first line holds what looks like an identity (a secret key), so it is not shown" },
+        { "empty", _ => [],
+            typeof(AgeFormatException), "empty input: no age header (a stream written to just before must be rewound to be read)" },
+        { "cut off in its header", key => Protect(key.ToSecretString(), armor: false)[..60],
+            typeof(AgeFormatException), "unexpected end of stream (no trailing newline)" },
+        { "encrypted to a passphrase and to a key", key => WithAStanzaMore(Protect(key.ToSecretString(), armor: false)),
+            typeof(AgeFormatException), "scrypt stanza must be the only stanza in the header" },
+    };
 
-        var ex = Assert.Throws<AgeAuthenticationException>(() => identityFile.GetRecipients());
-        Assert.Equal("the identity file is not encrypted to a passphrase", ex.Message);
+    // As in go-age: a passphrase typed for such a file could not be used, so none is asked for.
+    [Theory]
+    [MemberData(nameof(FilesNoPassphraseOpens))]
+    public void AFileNoPassphraseOpens_IsRefusedBeforeOneIsAskedFor(string what, Func<X25519Identity, byte[]> contents, Type error, string message)
+    {
+        Assert.NotEmpty(what);
+        using var key = X25519Identity.Generate();
+        var asked = 0;
+        using var identityFile = new EncryptedIdentityFile(contents(key), () => { asked++; return "pw".ToCharArray(); });
+        var file = new Recipients(key.Recipient).Encrypt(Plaintext);
+
+        foreach (var use in new Action[] { () => identityFile.GetRecipients(), () => new Identities(identityFile).Decrypt(file) })
+        {
+            var ex = Assert.Throws(error, use);
+            Assert.Equal(message, ex.Message);
+        }
+
+        Assert.Equal(0, asked);
     }
 
     // As every passphrase source in the library: null cancels.
@@ -234,9 +258,13 @@ public class EncryptedIdentityFileLazinessTests
         Assert.Throws<ObjectDisposedException>(() => identityFile.GetRecipients());
     }
 
-    private static byte[] Protect(string identityFileText)
+    private static byte[] Protect(string identityFileText, bool armor = true)
     {
         using var passphrase = new Passphrase("pw", 10);
-        return new Recipients(passphrase).Encrypt(Encoding.UTF8.GetBytes(identityFileText), new AgeEncryptOptions { Armor = true });
+        return new Recipients(passphrase).Encrypt(Encoding.UTF8.GetBytes(identityFileText), new AgeEncryptOptions { Armor = armor });
     }
+
+    // No implementation writes such a header, so the second stanza is put into a finished one.
+    private static byte[] WithAStanzaMore(byte[] file) =>
+        Encoding.Latin1.GetBytes(Encoding.Latin1.GetString(file).Replace("\n--- ", "\n-> another\n\n--- ", StringComparison.Ordinal));
 }

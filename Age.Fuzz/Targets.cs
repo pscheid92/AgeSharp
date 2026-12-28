@@ -47,10 +47,11 @@ internal static class Targets
             RoundTrip(identity);
     });
 
-    // A recipients file; whatever parses must encrypt, unless the recipients cannot be combined.
+    // A recipients file, with plugins allowed, so that their recipients are read too; whatever
+    // parses must encrypt, unless the recipients cannot be combined.
     private static string RecipientLines(byte[] data) => Outcomes.Expect<FormatException>(() =>
     {
-        var parsed = Recipients.Parse(Encoding.UTF8.GetString(data));
+        var parsed = Recipients.Parse(Encoding.UTF8.GetString(data), new PluginTargets.Callbacks(false, null));
         if (parsed.Any(r => r is PluginRecipient))
             return;
         try

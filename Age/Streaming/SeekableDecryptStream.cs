@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Security.Cryptography;
 
 namespace AgeSharp.Streaming;
@@ -16,8 +15,8 @@ namespace AgeSharp.Streaming;
 /// <para>
 /// Chunk boundaries follow from the position, so a failed read does not poison the stream: the
 /// position stays where the read began, and a retry reads the same chunk again. Every decrypted
-/// chunk is cleared when the next replaces it and on dispose. The ciphertext stream is the
-/// caller's and is left open; reading moves its position.
+/// chunk is cleared when the next replaces it and on dispose, or once a read that still runs then
+/// has ended. The ciphertext stream is the caller's and is left open; reading moves its position.
 /// </para>
 /// </remarks>
 internal sealed class SeekableDecryptStream : Stream
@@ -27,13 +26,11 @@ internal sealed class SeekableDecryptStream : Stream
     private readonly long _payloadStart;
     private readonly long _payloadLength;
     private readonly long _chunks;
-    private readonly byte[] _encrypted = ArrayPool<byte>.Shared.Rent(StreamEncryption.EncryptedChunkSize);
-    private readonly byte[] _plaintext = ArrayPool<byte>.Shared.Rent(StreamEncryption.ChunkSize);
+    private readonly ReaderBuffers _buffers = new(StreamEncryption.ChunkSize, StreamEncryption.EncryptedChunkSize);
     private long _cachedChunk = -1;
     private int _cachedLength;
     private long _position;
     private long _length;
-    private bool _disposed;
 
     private SeekableDecryptStream(PayloadKey payloadKey, Stream ciphertext, long payloadStart)
     {
@@ -98,23 +95,23 @@ internal sealed class SeekableDecryptStream : Stream
             ? throw new AgeAuthenticationException("final STREAM chunk is empty but there were preceding chunks")
             : (_chunks - 1) * StreamEncryption.ChunkSize + _cachedLength;
 
-    public override bool CanRead => !_disposed;
-    public override bool CanSeek => !_disposed;
+    public override bool CanRead => !_buffers.IsDisposed;
+    public override bool CanSeek => !_buffers.IsDisposed;
     public override bool CanWrite => false;
 
     /// <summary>The plaintext length, authenticated by the final chunk.</summary>
-    public override long Length => _disposed ? throw new ObjectDisposedException(GetType().Name) : _length;
+    public override long Length => _buffers.IsDisposed ? throw new ObjectDisposedException(GetType().Name) : _length;
 
     public override long Position
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            _buffers.ThrowIfDisposed(this);
             return _position;
         }
         set
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            using var moving = _buffers.BeginRead(this); // a read that still ran would go on from there
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             _position = value;
         }
@@ -122,7 +119,7 @@ internal sealed class SeekableDecryptStream : Stream
 
     public override long Seek(long offset, SeekOrigin origin)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var moving = _buffers.BeginRead(this);
 
         var position = origin switch
         {
@@ -141,7 +138,7 @@ internal sealed class SeekableDecryptStream : Stream
 
     public override int Read(Span<byte> buffer)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var reading = _buffers.BeginRead(this);
 
         var start = _position;
 
@@ -173,7 +170,7 @@ internal sealed class SeekableDecryptStream : Stream
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var reading = _buffers.BeginRead(this);
 
         var start = _position;
 
@@ -208,7 +205,7 @@ internal sealed class SeekableDecryptStream : Stream
     public override void CopyTo(Stream destination, int bufferSize)
     {
         ValidateCopyToArguments(destination, bufferSize);
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var reading = _buffers.BeginRead(this);
 
         while (_position < _length)
         {
@@ -218,7 +215,7 @@ internal sealed class SeekableDecryptStream : Stream
                 Decrypt(chunk, ReadChunk(chunk));
 
             var (offset, count) = Remaining();
-            destination.Write(_plaintext, offset, count);
+            destination.Write(_buffers.Plaintext, offset, count);
             _position += count;
         }
 
@@ -228,7 +225,7 @@ internal sealed class SeekableDecryptStream : Stream
     public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
     {
         ValidateCopyToArguments(destination, bufferSize);
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var reading = _buffers.BeginRead(this);
 
         while (_position < _length)
         {
@@ -238,7 +235,7 @@ internal sealed class SeekableDecryptStream : Stream
                 Decrypt(chunk, await ReadChunkAsync(chunk, cancellationToken).ConfigureAwait(false));
 
             var (offset, count) = Remaining();
-            await destination.WriteAsync(_plaintext.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+            await destination.WriteAsync(_buffers.Plaintext.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
             _position += count;
         }
 
@@ -249,7 +246,7 @@ internal sealed class SeekableDecryptStream : Stream
     // the last chunk is cleared rather than kept until dispose.
     private void ClearCache()
     {
-        CryptographicOperations.ZeroMemory(_plaintext.AsSpan(0, _cachedLength));
+        CryptographicOperations.ZeroMemory(_buffers.Plaintext.AsSpan(0, _cachedLength));
         _cachedChunk = -1;
         _cachedLength = 0;
     }
@@ -265,7 +262,7 @@ internal sealed class SeekableDecryptStream : Stream
     {
         var (offset, available) = Remaining();
         var count = Math.Min(available, buffer.Length);
-        _plaintext.AsSpan(offset, count).CopyTo(buffer);
+        _buffers.Plaintext.AsSpan(offset, count).CopyTo(buffer);
         _position += count;
         return count;
     }
@@ -277,16 +274,20 @@ internal sealed class SeekableDecryptStream : Stream
 
     private int ReadChunk(long chunk)
     {
+        _buffers.ThrowIfDisposed(this); // while a copy wrote the previous chunk
+
         var length = ChunkLength(chunk);
         _ciphertext.Position = _payloadStart + chunk * StreamEncryption.EncryptedChunkSize;
-        return Check(chunk, _ciphertext.ReadAtLeast(_encrypted.AsSpan(0, length), length, throwOnEndOfStream: false), length);
+        return Check(chunk, _ciphertext.ReadAtLeast(_buffers.Ciphertext.AsSpan(0, length), length, throwOnEndOfStream: false), length);
     }
 
     private async ValueTask<int> ReadChunkAsync(long chunk, CancellationToken cancellationToken)
     {
+        _buffers.ThrowIfDisposed(this); // while a copy wrote the previous chunk
+
         var length = ChunkLength(chunk);
         _ciphertext.Position = _payloadStart + chunk * StreamEncryption.EncryptedChunkSize;
-        var read = await _ciphertext.ReadAtLeastAsync(_encrypted.AsMemory(0, length), length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+        var read = await _ciphertext.ReadAtLeastAsync(_buffers.Ciphertext.AsMemory(0, length), length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
         return Check(chunk, read, length);
     }
 
@@ -300,9 +301,10 @@ internal sealed class SeekableDecryptStream : Stream
     // failure leaves nothing decrypted behind.
     private void Decrypt(long chunk, int length)
     {
+        _buffers.ThrowIfDisposed(this); // while the chunk was read
         ClearCache();
 
-        StreamEncryption.DecryptChunk(_payloadKey.Cipher, chunk, chunk == _chunks - 1, _encrypted.AsSpan(0, length), _plaintext);
+        StreamEncryption.DecryptChunk(_payloadKey.Cipher, chunk, chunk == _chunks - 1, _buffers.Ciphertext.AsSpan(0, length), _buffers.Plaintext);
 
         _cachedChunk = chunk;
         _cachedLength = length - StreamEncryption.TagSize;
@@ -310,13 +312,10 @@ internal sealed class SeekableDecryptStream : Stream
 
     protected override void Dispose(bool disposing)
     {
-        if (!_disposed)
+        if (disposing)
         {
-            _disposed = true;
+            _buffers.Dispose();
             _payloadKey.Dispose();
-            CryptographicOperations.ZeroMemory(_plaintext.AsSpan(0, StreamEncryption.ChunkSize));
-            ArrayPool<byte>.Shared.Return(_plaintext);
-            ArrayPool<byte>.Shared.Return(_encrypted);
         }
 
         base.Dispose(disposing);

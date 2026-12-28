@@ -9,8 +9,9 @@ namespace AgeSharp.Format.Headers;
 /// version, armor where it does not belong, or no age file at all.
 /// </summary>
 /// <remarks>
-/// The first line is shown, as go-age shows it ("unexpected intro"), unless it holds an identity:
-/// a key given where the file belongs would end up in a log.
+/// The first line is shown, as go-age shows it ("unexpected intro"), but no more of it than a
+/// version line has: it may be anything, and errors end up in logs. A line that holds an identity,
+/// as when a key is given where the file belongs, is not shown at all.
 /// </remarks>
 internal static class VersionLine
 {
@@ -22,11 +23,14 @@ internal static class VersionLine
 
     private const string BeginMarker = "-----BEGIN AGE ENCRYPTED FILE-----";
 
+    // As much as a version line has, with its LF, as in go-age.
+    private static readonly int MostShown = V1.Length + 1;
+
     /// <summary>The error for a first line, read to its end, that is not <see cref="V1"/>.</summary>
     public static AgeFormatException Refused(string line) =>
         line.StartsWith(AnyVersion, StringComparison.Ordinal)
             ? new AgeFormatException($"unsupported version: {KeyText.QuoteLine(line)}")
-            : NoVersionLine(line, $"its first line is {UntrustedText.Quote(line)}");
+            : NoVersionLine(line, $"its first line is {UntrustedText.Quote(line, MostShown)}");
 
     /// <summary>
     /// The error for a header of which only the start could be read: up to a byte no header line
@@ -40,8 +44,7 @@ internal static class VersionLine
         if (line.StartsWith(AnyVersion, StringComparison.Ordinal) || AnyVersion.StartsWith(line, StringComparison.Ordinal))
             return null;
 
-        // As much of it as a version line has, with its LF, as go-age shows.
-        return NoVersionLine(line, $"it starts with {UntrustedText.QuoteStart(start, V1.Length + 1)}");
+        return NoVersionLine(line, $"it starts with {UntrustedText.QuoteStart(start, MostShown)}");
     }
 
     private static AgeFormatException NoVersionLine(string line, string howItStarts)

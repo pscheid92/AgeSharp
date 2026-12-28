@@ -798,7 +798,7 @@ public class PluginTests
         var pluginRecip = MakePluginRecipient("yubikey");
         var text = $"# plugin key\n{pluginRecip}\n";
 
-        var parsed = Recipients.Parse(text);
+        var parsed = Recipients.Parse(text, new TestCallbacks());
         Assert.Single(parsed);
         Assert.IsType<PluginRecipient>(parsed[0]);
         Assert.Equal(pluginRecip, parsed[0].ToString());
@@ -835,7 +835,7 @@ public class PluginTests
         var pluginRecip = MakePluginRecipient("yubikey");
         var text = $"{x25519.Recipient}\n{pluginRecip}\n";
 
-        var parsed = Recipients.Parse(text);
+        var parsed = Recipients.Parse(text, new TestCallbacks());
         Assert.Equal(2, parsed.Count);
         Assert.IsType<X25519Recipient>(parsed[0]);
         Assert.IsType<PluginRecipient>(parsed[1]);

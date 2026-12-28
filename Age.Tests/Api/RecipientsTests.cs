@@ -280,7 +280,40 @@ public class RecipientsTests
         Assert.IsType<MlKem768X25519Recipient>(Recipients.ParseOne(pq.Recipient.ToString()));
         Assert.IsType<SshEd25519Recipient>(Recipients.ParseOne(
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJQGjgPbMDwrhAEaWNKLdSIHAxiKJDtMCmLj7Zeg844"));
-        Assert.IsType<PluginRecipient>(Recipients.ParseOne(AgeSharp.Crypto.Encodings.Bech32.Encode("age1example", [1, 2, 3])));
+        Assert.IsType<PluginRecipient>(Recipients.ParseOne(Bech32.Encode("age1example", [1, 2, 3]), new NoUser()));
+    }
+
+    // Encrypting to it runs a program, so whoever allows that says so.
+    [Fact]
+    public void APluginsRecipient_IsRefused_UnlessThePluginMayTalkToTheUser()
+    {
+        using var x25519 = X25519Identity.Generate();
+        var plugin = Bech32.Encode("age1example", [1, 2, 3]);
+        const string refused =
+            "this is a plugin recipient, and encrypting to it runs a program (age-plugin-example): " +
+            "pass an IPluginCallbacks to allow that, or read it with PluginRecipient.Parse";
+
+        Assert.Equal(refused, Assert.Throws<FormatException>(() => Recipients.ParseOne(plugin)).Message);
+        Assert.Equal($"recipients file, line 2: {refused}", Assert.Throws<FormatException>(() => Recipients.Parse($"{x25519.Recipient}\n{plugin}\n")).Message);
+
+        Assert.Equal(plugin, Recipients.ParseOne(plugin, new NoUser()).ToString());
+        Assert.Equal(plugin, Recipients.Parse($"{x25519.Recipient}\n{plugin}\n", new NoUser())[1].ToString());
+        Assert.Equal(plugin, PluginRecipient.Parse(plugin).ToString());
+    }
+
+    // What is wrong with the key comes first: with a typing error, it may be no plugin's at all.
+    [Theory]
+    [InlineData("age1example1qypqxl6rwy9", "checksum")]
+    [InlineData("age1exa/mple1qypqx4ty548", "plugin name")]
+    public void APluginsRecipientThatIsMalformed_IsRefusedForThat(string recipient, string why)
+    {
+        foreach (var plugins in new IPluginCallbacks?[] { null, new NoUser() })
+        {
+            var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne(recipient, plugins));
+
+            Assert.Contains(why, ex.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("runs a program", ex.Message, StringComparison.Ordinal);
+        }
     }
 
     [Theory]

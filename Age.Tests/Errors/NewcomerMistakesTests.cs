@@ -237,13 +237,13 @@ public class NewcomerMistakesTests
         var recipient = new AgePlugin("age-plugin-frood").EncodeRecipient([1, 2, 3]);
 
         Assert.Equal(recipient, PluginRecipient.Parse(recipient).ToString());
-        Assert.Equal(recipient, Recipients.ParseOne(recipient).ToString());
+        Assert.Equal(recipient, Recipients.ParseOne(recipient, new NoUser()).ToString());
     }
 
     // go-age: "unexpected intro". Another age version is still named as one.
     [Theory]
-    [InlineData("hello world, this is not age\n", "not an age file: its first line is \"hello world, this is not age\", not \"age-encryption.org/v1\"")]
-    [InlineData("-----BEGIN PGP MESSAGE-----\nabc\n-----END PGP MESSAGE-----\n", "not an age file: its first line is \"-----BEGIN PGP MESSAGE-----\", not \"age-encryption.org/v1\"")]
+    [InlineData("hello world, this is not age\n", "not an age file: its first line is \"hello world, this is n…\" (28 characters), not \"age-encryption.org/v1\"")]
+    [InlineData("-----BEGIN PGP MESSAGE-----\nabc\n-----END PGP MESSAGE-----\n", "not an age file: its first line is \"-----BEGIN PGP MESSAGE…\" (27 characters), not \"age-encryption.org/v1\"")]
     [InlineData("age-encryption.org/v2\n--- AAAA\n", "unsupported version: \"age-encryption.org/v2\"")]
     public void NotAnAgeFile_IsCalledThat(string input, string message)
     {

@@ -20,7 +20,7 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
 
     private readonly byte[] _rawPrivateKey;
     private byte[]? _publicKey;
-    private volatile bool _disposed;
+    private bool _disposed;
 
     private X25519Identity(byte[] rawPrivateKey) =>
         _rawPrivateKey = rawPrivateKey;
@@ -52,10 +52,8 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
                 return key;
 
             key = CryptoHelper.X25519PublicKey(_rawPrivateKey);
+            KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
 
-            // A Dispose that ran during the derivation may have zeroed the key under it:
-            // keep nothing derived from a half-cleared key.
-            ObjectDisposedException.ThrowIf(_disposed, this);
             return Interlocked.CompareExchange(ref _publicKey, key, null) ?? key;
         }
     }
@@ -105,6 +103,7 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
 
         var result = Bech32.Encode(Hrp, rawCopy).ToUpperInvariant();
         CryptographicOperations.ZeroMemory(rawCopy);
+        KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
 
         return result;
     }
@@ -116,8 +115,17 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
     /// Never throws: a disposed identity renders as <c>X25519Identity(disposed)</c>,
     /// so debugger and logging calls stay safe.
     /// </summary>
-    public override string ToString() =>
-        _disposed ? "X25519Identity(disposed)" : $"X25519Identity({Recipient})";
+    public override string ToString()
+    {
+        try
+        {
+            return $"X25519Identity({Recipient})";
+        }
+        catch (ObjectDisposedException)
+        {
+            return "X25519Identity(disposed)";
+        }
+    }
 
     IRecipient IIdentityWithRecipient.Recipient =>
         Recipient;
@@ -170,6 +178,7 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
         try
         {
             CryptoHelper.X25519Agree(_rawPrivateKey, ephPub, sharedSecret);
+            KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
 
             // HKDF: salt = ephPub || recipientPub, info = label
             var recipientPubBytes = PublicKeyParams.GetEncoded();
@@ -207,12 +216,5 @@ public sealed class X25519Identity : IIdentityWithRecipient, IDisposable
     }
 
     /// <summary>Zeroes the secret key material.</summary>
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-        CryptographicOperations.ZeroMemory(_rawPrivateKey);
-    }
+    public void Dispose() => KeyDisposal.Dispose(ref _disposed, _rawPrivateKey);
 }

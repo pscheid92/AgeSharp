@@ -24,19 +24,29 @@ public class WriterTests
     [InlineData(0, true)]
     [InlineData(Chunk, true)]
     [InlineData(2 * Chunk + 7, true)]
-    public void WhatIsWritten_RoundTrips(int size, bool armor)
+    public async Task WhatIsWritten_RoundTrips(int size, bool armor)
     {
         using var alice = X25519Identity.Generate();
+        var to = new Recipients(alice.Recipient);
+        var with = new Identities(alice);
+        var options = new AgeEncryptOptions { Armor = armor };
         var plaintext = Plaintext(size);
         var file = new MemoryStream();
         var output = new MemoryStream();
+        var fileWrittenAsync = new MemoryStream();
+        var outputWrittenAsync = new MemoryStream();
 
-        new Recipients(alice.Recipient).Encrypt(writer => WriteInPieces(writer, plaintext, 1000), file, new AgeEncryptOptions { Armor = armor });
-        new Identities(alice).Decrypt(writer => WriteInPieces(writer, file.ToArray(), 777), output);
+        to.Encrypt(writer => WriteInPieces(writer, plaintext, 1000), file, options);
+        with.Decrypt(writer => WriteInPieces(writer, file.ToArray(), 777), output);
+        await to.EncryptAsync((writer, _) => WriteInPiecesAsync(writer, plaintext, 1000), fileWrittenAsync, options);
+        await with.DecryptAsync((writer, _) => WriteInPiecesAsync(writer, fileWrittenAsync.ToArray(), 777), outputWrittenAsync);
 
         Assert.Equal(armor, AgeHeader.Read(new MemoryStream(file.ToArray())).IsArmored);
         Assert.Equal(plaintext, output.ToArray());
-        Assert.Equal(plaintext, new Identities(alice).Decrypt(file.ToArray()));
+        Assert.Equal(plaintext, with.Decrypt(file.ToArray()));
+        Assert.Equal(file.Length, fileWrittenAsync.Length);
+        Assert.Equal(plaintext, outputWrittenAsync.ToArray());
+        Assert.Equal(plaintext, with.Decrypt(fileWrittenAsync.ToArray()));
     }
 
     // A file its source cut short must not pass for a whole one, so it is never completed; and the
@@ -264,14 +274,22 @@ public class WriterTests
         }, destination));
     }
 
+    // What an async function may return, and one that does.
+    public static TheoryData<Type, Delegate> AsyncFunctions => new()
+    {
+        { typeof(Func<Stream, Task>), (Stream _) => Task.CompletedTask },
+        { typeof(Func<Stream, ValueTask>), (Stream _) => ValueTask.CompletedTask },
+    };
+
     // It would return at its first await, and the file be completed without the rest.
-    [Fact]
-    public void AnAsyncFunction_DoesNotCompileWhereItWouldNotBeAwaited()
+    [Theory]
+    [MemberData(nameof(AsyncFunctions))]
+    public void AnAsyncFunction_DoesNotCompileWhereItWouldNotBeAwaited(Type type, Delegate function)
     {
         using var alice = X25519Identity.Generate();
-        var encrypt = typeof(Recipients).GetMethod(nameof(Recipients.Encrypt), [typeof(Func<Stream, Task>), typeof(Stream), typeof(AgeEncryptOptions)])!;
-        var decrypt = typeof(Identities).GetMethod(nameof(Identities.Decrypt), [typeof(Func<Stream, Task>), typeof(Stream), typeof(AgeDecryptOptions)])!;
-        object?[] arguments = [(Stream _) => Task.CompletedTask, new MemoryStream(), null];
+        var encrypt = typeof(Recipients).GetMethod(nameof(Recipients.Encrypt), [type, typeof(Stream), typeof(AgeEncryptOptions)])!;
+        var decrypt = typeof(Identities).GetMethod(nameof(Identities.Decrypt), [type, typeof(Stream), typeof(AgeDecryptOptions)])!;
+        object?[] arguments = [function, new MemoryStream(), null];
 
         Assert.True(encrypt.GetCustomAttribute<ObsoleteAttribute>()?.IsError);
         Assert.True(decrypt.GetCustomAttribute<ObsoleteAttribute>()?.IsError);
@@ -818,6 +836,12 @@ public class WriterTests
     {
         for (var at = 0; at < data.Length; at += piece)
             writer.Write(data, at, Math.Min(piece, data.Length - at));
+    }
+
+    private static async Task WriteInPiecesAsync(Stream writer, byte[] data, int piece)
+    {
+        for (var at = 0; at < data.Length; at += piece)
+            await writer.WriteAsync(data.AsMemory(at, Math.Min(piece, data.Length - at)));
     }
 
     // Counts what reaches it, and fails the write that would take it past failAt.

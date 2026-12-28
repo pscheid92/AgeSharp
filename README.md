@@ -14,6 +14,9 @@ to decrypt passphrase-protected SSH keys; both come with the package. It targets
 that pins an older BouncyCastle gets a NU1605 (package downgrade) error on restore
 and needs to raise its pin to 2.7.0.
 
+AgeSharp has not been audited. [SECURITY.md](https://github.com/pscheid92/AgeSharp/blob/main/SECURITY.md)
+says what its cryptography is built from and how to report a vulnerability.
+
 ## Features
 
 - **Post-quantum** ML-KEM-768-X25519 hybrid keys (`age1pq1…`), the default in go-age from v1.4.0
@@ -96,7 +99,8 @@ new Identities(passphrase).Decrypt(encrypted, decrypted);
 The same `Passphrase` encrypts and decrypts, and must be a file's only recipient. It keeps only
 a UTF-8 copy, which `Dispose` clears; pass a `ReadOnlySpan<char>` you clear yourself where the
 passphrase is held for long, since a `string` can't be cleared. Decrypting refuses files that
-ask for a work factor above 22, as go-age does; raise it with `MaxWorkFactor`:
+ask for a work factor above 22, as go-age does; raise it with `MaxWorkFactor`, or lower it for
+[files from strangers](#files-from-strangers):
 
 ```csharp
 using var passphrase = new Passphrase(characters) { MaxWorkFactor = 24 };
@@ -343,7 +347,8 @@ using var keys = Identities.Parse(File.ReadAllText("keys.txt")); // an identity 
 ```
 
 `Recipients.ParseOne` reads a recipient of any type: `age1…`, `age1pq1…`, `age1tag1…`,
-`age1tagpq1…`, a plugin's `age1name1…`, or an SSH public key. `Identities.ParseOne` reads
+`age1tagpq1…`, an SSH public key, or, if you [allow plugins](#plugins), a plugin's
+`age1name1…`. `Identities.ParseOne` reads
 `AGE-SECRET-KEY-1…`, `AGE-SECRET-KEY-PQ-1…`, a plugin's `AGE-PLUGIN-…`, or an SSH private
 key that has no passphrase; `SshIdentity.Parse` reads one that has.
 
@@ -360,7 +365,7 @@ Identities you build a set from stay yours to dispose. What "clears" covers is i
 
 An identity file encrypted to a passphrase, as `age -p` writes one, is an identity in its own
 right. It asks for its passphrase only when a file is tried against it, and AgeSharp's own
-identities are tried first, so of several such files only the one that opens the file asks:
+identities are tried first. Of several such files, each asks in turn until one opens the file:
 
 ```csharp
 using var keys = new EncryptedIdentityFile(File.ReadAllBytes("keys.age"), () => PromptForPassphrase());
@@ -391,7 +396,8 @@ using var fileKey = new Identities(identity).UnwrapFileKey(header);
 byte[] carried = fileKey.Bytes.ToArray();
 
 // Where the ciphertext is: decrypt with the key
-using var known = new FileKeyIdentity(FileKey.From(carried));
+using var received = FileKey.From(carried);
+using var known = new FileKeyIdentity(received);
 new Identities(known).Decrypt(ciphertext, plaintext);
 ```
 
@@ -423,6 +429,17 @@ Without callbacks, every request is answered as a failure, as the plugin protoco
 client with no user interface; so is a callback that throws. `Waiting` is called once a plugin
 has kept the operation waiting five seconds, usually for a touch. A plugin's security labels
 (`postquantum`, say) are passed on, so its stanzas mix only with recipients that declare the same.
+
+`Recipients.Parse` and `Recipients.ParseOne` refuse a plugin's recipient unless you pass callbacks:
+
+```csharp
+var team = Recipients.Parse(File.ReadAllText("recipients.txt"), new Prompts());
+```
+
+A recipient often comes from somebody else, and encrypting to a plugin's runs the program it names.
+That program is given the file key, and AgeSharp waits for it, however long it takes. go-age's
+library leaves plugins out of its recipients files too. `PluginRecipient.Parse` reads one without
+callbacks.
 
 ### Writing a plugin
 
@@ -529,7 +546,7 @@ protect you. Keep keys in a plugin or a hardware token, which the private key ne
 
 ### Errors
 
-Everything this library throws while reading or writing a file is an `AgeException`:
+Whatever is wrong with a file, a protected key or a plugin is an `AgeException`:
 
 | Type | Means |
 | --- | --- |
@@ -538,7 +555,7 @@ Everything this library throws while reading or writing a file is an `AgeExcepti
 | `AgeIncorrectPassphraseException` | A protected key's passphrase is wrong. An `AgeAuthenticationException`, since a damaged key looks the same |
 | `NoIdentityMatchException` | None of the identities opened any of the file's stanzas |
 | `AgePluginException` | A plugin failed to start, misbehaved, or reported an error |
-| `AgeException` itself | A caller's mistake found only mid-way, such as recipients with different security labels, or more recipient stanzas than a header holds |
+| `AgeException` itself | A caller's mistake found only mid-way, such as an empty passphrase, recipients with different security labels, or more recipient stanzas than a header holds |
 
 Parsing a key, recipient or identity from text throws `FormatException`, as .NET's own
 `Parse` methods do.
@@ -610,6 +627,26 @@ line is ~1.5 KiB, so 2 MiB holds well over a thousand post-quantum recipients),
 so legitimate input never trips them; raise one only for legitimate input that does. A
 header line is bounded only by `MaxHeaderBytes`, as in go-age. `RequireArmor` refuses
 input that is not armored.
+
+### Files from strangers
+
+The limits above bound memory, not time. What a header asks for is up to whoever wrote the file, and
+that work is done before anything in the file is authenticated. So where strangers send the files, to
+a server for example, lower two limits (the times are from an Apple M2):
+
+- **`MaxWorkFactor`, for a passphrase.** Each step doubles the time and the memory scrypt takes: at
+  18, the default for encrypting, under a second and 256 MiB; at 20, about 3 seconds and 1 GiB; at
+  22, the highest accepted by default, 4 GiB.
+- **`MaxRecipientStanzas`, for an SSH key.** All 1024 stanzas of a file can claim to be for your key,
+  and each one takes an operation with it. Such a file, of 712 KiB, kept a 4096-bit RSA key busy for
+  47 seconds.
+
+```csharp
+using var passphrase = new Passphrase(characters) { MaxWorkFactor = 18 };
+new Identities(passphrase).Decrypt(input, output);
+
+with.Decrypt(input, output, new AgeDecryptOptions { MaxRecipientStanzas = 16 });
+```
 
 ## Command line
 

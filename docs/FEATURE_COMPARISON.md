@@ -34,7 +34,7 @@ is BouncyCastle's and AgeSharp's own, so both also work in the browser.
 | Streaming, bounded memory | ✅ | ✅ | ✅ | 64 KiB chunks |
 | Security labels (prevent mixing) | ✅ | ✅ | ✅ | A set of labels per recipient, compared unordered. In all three a passphrase declares a random label, so it never mixes with another recipient, and `postquantum` (go-age since v1.4.0, rage since 0.13.0) |
 | Encrypted identity files | — | ✅ | ✅ | Go's `EncryptedIdentity` is part of its `age` command, not its library. AgeSharp's `EncryptedIdentityFile` is decrypted only when first needed, as Go's is |
-| Recipients files | ✅ | ✅ | ✅ | |
+| Recipients files | ✅ | ✅ | ✅ | go-age's library refuses a plugin's recipient in one, and its `age` command reads it. AgeSharp reads it if the caller allows plugins, by passing an `IPluginCallbacks` |
 | Recipients files of post-quantum keys only | ✅ | ❌ | ✅ | go-age `ParsePostQuantumRecipients` (new in v1.4.0), AgeSharp `Recipients.ParsePostQuantum`. rage has no such function, but its `age` crate refuses classic recipients in any file when built without the `legacy` feature |
 | Header limits (2 MiB, 1024 stanzas, 128 arguments) | ✅ | ❌ | ✅ | Introduced by Go v1.3.2; not in the spec. Adjustable in AgeSharp through `AgeDecryptOptions`, with go-age's values as defaults. Since v1.4.0 go-age also refuses to encrypt to more than 1024 stanzas, as AgeSharp does |
 | Armor line length bound | ✅ | ❌ | ✅ | How much of one armor line is read before it is refused. go-age 4 KiB since v1.4.0 (v1.3.2 read a whole line, then refused one over 64 columns); AgeSharp 1 KiB, adjustable (`MaxArmorLineBytes`); rage reads a line whole |

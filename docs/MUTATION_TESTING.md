@@ -36,13 +36,14 @@ isn't listed below needs a test, or a line below.
 ## What it covers
 
 [`Age/stryker-config.yaml`](../Age/stryker-config.yaml) lists the files: the header and its MAC, the
-decryption of the payload, the built-in keys with their encodings, armor, and the SSH key parser.
-Splitting a header into lines and stanzas, the streams that encrypt, the plugin protocol, tagged
-recipients, HPKE, encrypted identity files, and the SSH recipients and identities are not in it.
+decryption of the payload, the built-in keys with their encodings, what happens to a stream's buffers
+and to a key that are disposed while in use, armor, and the SSH key parser. Splitting a header into
+lines and stanzas, the streams that encrypt, the plugin protocol, tagged recipients, HPKE, encrypted
+identity files, and the SSH recipients and identities are not in it.
 
 ## What survives
 
-In a run on macOS, 163 changes survive, each because it makes no difference that a test could see.
+In a run on macOS, 170 changes survive, each because it makes no difference that a test could see.
 In a report, compare a file's *Undetected* with the number after its name here.
 
 The reasons:
@@ -65,8 +66,14 @@ The reasons:
 - *headers*: the blank line after a PEM block's headers ends them. So does the base64 after it, which
   has no colon either.
 - *two checks*: either is enough. Without both, a test fails.
+- *browser*: .NET's cipher refuses as well once it is disposed. The one the browser gets does not, and
+  in CI the job `test-portable` fails without the check.
+- *order*: another thread could then see two steps the wrong way round, for nanoseconds that no test
+  hits.
 - *no prefix*: an empty text stands for that, and so would any other that is no prefix of age's.
-- *race*: it matters only when another thread disposes the key at the same moment.
+- *race*: it matters only when another thread disposes the key at the same moment. The tests try that
+  many times and notice it in an ordinary run, but may miss it here, where several runs share the
+  processor.
 - *slower*: the same work is done again, with the same result.
 - *which error*: the file is refused either way, in other words or after reading more of it.
 - *context*: disposing one of the library's own streams ends at once, so nothing comes back to the
@@ -115,12 +122,11 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 
 - *done already*: `nonce.Clear();` removed
 
-**`Streaming/DecryptStream.cs`** (7)
+**`Streaming/DecryptStream.cs`** (6)
 
+- *browser*: `_buffers.ThrowIfDisposed(this);` removed, after the chunk was read
 - *empty*: `prevPlaintextLength > _plaintextLength` → `prevPlaintextLength >= _plaintextLength`
 - *overwritten*: `_hasSavedByte = false` → `_hasSavedByte = true` (twice)
-- *pool*: `Shared.Return(_ciphertextBuffer);` removed
-- *pool*: `Shared.Return(_plaintextBuffer);` removed
 - *nothing held*: `ciphertext.Dispose();` removed
 - *nothing held*: `base.Dispose(disposing);` removed
 
@@ -138,43 +144,48 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *pool*: `Shared.Return(_plaintext);` removed
 - *pool*: `Shared.Return(_hold);` removed
 
-**`Streaming/SeekableDecryptStream.cs`** (6)
+**`Streaming/SeekableDecryptStream.cs`** (5)
 
 - *overwritten*: `_cachedChunk = -1` → `_cachedChunk = +1`
 - *nothing held*: `stream.Dispose();` removed (twice)
-- *pool*: `Shared.Return(_plaintext);` removed
-- *pool*: `Shared.Return(_encrypted);` removed
+- *browser*: `_buffers.ThrowIfDisposed(this);` removed, after the chunk was read
 - *nothing held*: `base.Dispose(disposing);` removed
 
-**`Recipients/Passphrase/Passphrase.cs`** (5)
+**`Streaming/ReaderBuffers.cs`** (2)
+
+- *pool*: `Shared.Return(Plaintext);` removed
+- *pool*: `Shared.Return(Ciphertext);` removed
+
+**`Recipients/Passphrase/Passphrase.cs`** (6)
 
 - *secret*: `ZeroMemory(utf8);` removed
+- *two checks*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed (twice)
 - *secret*: `ZeroMemory(wrapKey);` removed (twice)
 - *secret*: `ZeroMemory(candidate);` removed
-- *done already*: `return;` removed
 
-**`Recipients/X25519/X25519Identity.cs`** (8)
+**`Recipients/X25519/X25519Identity.cs`** (9)
 
-- *race*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed
 - *slower*: `Interlocked.CompareExchange(ref _publicKey, key, null) ?? key` → `key`
+- *two checks*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed (twice)
 - *secret*: `ZeroMemory(rawCopy);` removed
+- *race*: `KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);` removed, when decrypting
 - *secret*: `ZeroMemory(candidate);` removed
 - *secret*: `wrapKey is not null` → `wrapKey is null`
 - *secret*: `ZeroMemory(wrapKey);` removed
 - *secret*: `ZeroMemory(sharedSecret);` removed
-- *done already*: `return;` removed
 
 **`Recipients/X25519/X25519Recipient.cs`** (2)
 
 - *secret*: `ZeroMemory(wrapKey);` removed
 - *secret*: `ZeroMemory(sharedSecret);` removed
 
-**`Recipients/PostQuantum/MlKem768X25519Identity.cs`** (4)
+**`Recipients/PostQuantum/MlKem768X25519Identity.cs`** (6)
 
+- *two checks*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed (twice)
 - *secret*: `ZeroMemory(seedCopy);` removed
+- *race*: `KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);` removed, when decrypting
 - *secret*: `ZeroMemory(candidate);` removed
 - *secret*: `ZeroMemory(sharedSecret);` removed
-- *done already*: `return;` removed
 
 **`Recipients/PostQuantum/MlKem768X25519Recipient.cs`** (2)
 
@@ -195,6 +206,11 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *secret*: `ZeroMemory(x25519Private);` removed (twice)
 - *secret*: `ZeroMemory(ssM);` removed (twice)
 - *secret*: `ZeroMemory(ssX);` removed (twice)
+
+**`Internal/KeyDisposal.cs`** (3)
+
+- *done already*: `return;` removed
+- *order*: `Interlocked.MemoryBarrier();` removed (twice)
 
 **`Crypto/Encodings/Bech32.cs`** (20)
 

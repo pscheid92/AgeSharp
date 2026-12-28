@@ -37,7 +37,13 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
 
             // Cached: deriving this runs a full ML-KEM-768 keygen. No lock — the derivation is
             // deterministic, so racing threads compute the same value.
-            return _recipient ??= new MlKem768X25519Recipient(XWing.GeneratePublicKey(_seed));
+            if (_recipient is { } known)
+                return known;
+
+            var derived = new MlKem768X25519Recipient(XWing.GeneratePublicKey(_seed));
+            KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
+
+            return _recipient = derived;
         }
     }
 
@@ -87,6 +93,8 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
 
         var result = Bech32.Encode(Hrp, seedCopy).ToUpperInvariant();
         CryptographicOperations.ZeroMemory(seedCopy);
+        KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
+
         return result;
     }
 
@@ -99,10 +107,17 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
     /// <c>MlKem768X25519Identity(disposed)</c>, so debugger and logging calls
     /// stay safe.
     /// </summary>
-    public override string ToString() =>
-        _disposed
-            ? "MlKem768X25519Identity(disposed)"
-            : $"MlKem768X25519Identity({Recipient.ToString()[..24]}…)";
+    public override string ToString()
+    {
+        try
+        {
+            return $"MlKem768X25519Identity({Recipient.ToString()[..24]}…)";
+        }
+        catch (ObjectDisposedException)
+        {
+            return "MlKem768X25519Identity(disposed)";
+        }
+    }
 
     IRecipient IIdentityWithRecipient.Recipient =>
         Recipient;
@@ -150,6 +165,8 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
 
         try
         {
+            KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
+
             // On the stack, not in an array: the key reaches the caller's buffer only if it
             // authenticates, so an identity that declines leaves the buffer as it was.
             Span<byte> candidate = stackalloc byte[FileKey.Size];
@@ -174,12 +191,5 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
     }
 
     /// <summary>Zeroes the secret seed.</summary>
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-        CryptographicOperations.ZeroMemory(_seed);
-    }
+    public void Dispose() => KeyDisposal.Dispose(ref _disposed, _seed);
 }

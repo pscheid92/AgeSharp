@@ -322,6 +322,64 @@ public class PluginProcessTests
         }
     }
 
+    // A recipient is often somebody else's text: a form's, a team file's. Encrypting to a plugin's
+    // runs the program it names, which only a caller that allows plugins may be led to do.
+    [Fact]
+    public void ARecipientFromAStranger_RunsNoProgram_UnlessTheCallerAllowsPlugins()
+    {
+        var dir = NewTempDir();
+        var originalPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+        var name = "stranger" + Guid.NewGuid().ToString("N")[..8];
+        var ran = Path.Combine(dir, "RAN");
+        var recipient = Bech32.Encode($"age1{name}", [0x01, 0x02, 0x03]);
+
+        PlantFakePlugin(dir, name, "plugin-stanza", ran);
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", $"{dir}{Path.PathSeparator}{originalPath}");
+
+            Assert.Throws<FormatException>(() => new Recipients(Recipients.ParseOne(recipient)).Encrypt("x"u8));
+            Assert.Throws<FormatException>(() => Recipients.Parse($"# team\n{recipient}\n").Encrypt("x"u8));
+            Assert.False(File.Exists(ran), "a plugin ran that the caller had not allowed");
+
+            Recipients.Parse($"# team\n{recipient}\n", new NoUser()).Encrypt("x"u8);
+            Assert.True(File.Exists(ran), "the plugin did not run, though the caller had allowed it");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            TryDeleteTempDir(dir);
+        }
+    }
+
+    // As in go-age: a plugin that looks for a file by its bare name, or writes one, does so in the
+    // temporary folder, not among the caller's files.
+    [Fact]
+    public void APlugin_RunsInTheTemporaryFolder()
+    {
+        var dir = NewTempDir();
+        var originalPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+        var name = "where" + Guid.NewGuid().ToString("N")[..8];
+
+        // A bare name, so the plugin writes the file wherever it runs.
+        PlantFakePlugin(dir, name, "plugin-stanza", evidence: name);
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", $"{dir}{Path.PathSeparator}{originalPath}");
+            PluginRecipient.Parse(Bech32.Encode($"age1{name}", [0x01, 0x02, 0x03])).Wrap(new byte[16]);
+
+            Assert.True(File.Exists(Path.Combine(Path.GetTempPath(), name)), "the plugin ran in another folder");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            File.Delete(Path.Combine(Path.GetTempPath(), name));
+            TryDeleteTempDir(dir);
+        }
+    }
+
     // The labels a plugin declares reach the label check across a file's recipients: a plugin
     // that says its stanzas are post-quantum goes with an ML-KEM recipient, not with X25519.
     [Fact]
