@@ -81,10 +81,16 @@ internal static partial class KeyText
     /// The recipient, for an error: its text, shortened, if its type is AgeSharp's. Another type is
     /// named only, as its text may be anything, a secret included.
     /// </summary>
-    public static string Describe(IRecipient recipient) =>
-        recipient.GetType().Assembly == typeof(KeyText).Assembly
-            ? Shortened(recipient.ToString() ?? "")
-            : recipient.GetType().Name;
+    public static string Describe(IRecipient recipient)
+    {
+        if (recipient.GetType().Assembly != typeof(KeyText).Assembly)
+            return recipient.GetType().Name;
+
+        var text = $"{recipient}";
+
+        // A plugin identity's recipient has no key to show, only the plugin's name: not shortened.
+        return text.StartsWith(nameof(PluginRecipient), StringComparison.Ordinal) ? text : Shortened(text);
+    }
 
     /// <summary>Refuses, in words that say so, a recipient parser's text that is an identity or a file.</summary>
     /// <exception cref="FormatException">The text is an identity, a private key, or a file.</exception>
