@@ -320,16 +320,16 @@ public class WriterTests
     // The writer's file is the reader's, armor lines and all: only the random parts differ, so
     // the same binary armors to the same text either way.
     [Theory]
-    [InlineData(0)]
+    [InlineData(16)]
     [InlineData(47)]
     [InlineData(48)]
     [InlineData(1000)]
     public void ArmorWritten_IsArmorRead(int size)
     {
-        var binary = Plaintext(size);
+        var binary = PullBasedTests.Encrypted(size);
 
         using var pulled = new MemoryStream();
-        using (var reader = new ArmorStream(new MemoryStream(binary)))
+        using (var reader = new ArmorStream(PullBasedTests.EncryptStreamOf(binary.Length)))
             reader.CopyTo(pulled);
 
         using var pushed = new MemoryStream();
@@ -364,10 +364,10 @@ public class WriterTests
     [Fact]
     public async Task ArmorWrittenAsynchronously_IsArmorRead()
     {
-        var binary = Plaintext(1000);
+        var binary = PullBasedTests.Encrypted(1000);
 
         using var pulled = new MemoryStream();
-        using (var reader = new ArmorStream(new MemoryStream(binary)))
+        using (var reader = new ArmorStream(PullBasedTests.EncryptStreamOf(binary.Length)))
             reader.CopyTo(pulled);
 
         var pushed = new MemoryStream();
@@ -910,6 +910,39 @@ public class WriterTests
             _stalled = true;
             return new ValueTask(_resumed.Task);
         }
+    }
+
+    [Fact]
+    public async Task ANullBuffer_CannotBeWritten()
+    {
+        using var alice = X25519Identity.Generate();
+
+        await new Recipients(alice.Recipient).EncryptAsync(async (stream, _) =>
+        {
+            Assert.Throws<ArgumentNullException>(() => stream.Write(null!, 0, 0));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => stream.WriteAsync(null!, 0, 0, CancellationToken.None));
+        }, new MemoryStream());
+    }
+
+    // Refused even where the write would only have filled a buffer, and like any failed write it is the
+    // last: a function that keeps the exception to itself does not end in a file with a piece missing.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWrite_CancelledBeforeItBegins_IsCancelled_AndSoIsTheFile(bool encrypting)
+    {
+        using var alice = X25519Identity.Generate();
+        var recipients = new Recipients(alice.Recipient);
+        var file = recipients.Encrypt("hello"u8.ToArray());
+        Exception? thrown = null;
+
+        async Task Write(Stream stream, CancellationToken _) =>
+            thrown = await Record.ExceptionAsync(async () => await stream.WriteAsync(file, new CancellationToken(true)));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => encrypting
+            ? recipients.EncryptAsync(Write, new MemoryStream())
+            : new Identities(alice).DecryptAsync(Write, new MemoryStream()));
+        Assert.IsAssignableFrom<OperationCanceledException>(thrown);
     }
 
     private abstract class WriteOnlyStream : Stream

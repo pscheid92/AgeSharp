@@ -4,6 +4,52 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
+## Unreleased
+
+Changes since 1.0.0-rc.2. The public API is the same.
+
+### Fixed
+
+- **A secret key could be repeated in an error:** `SshEd25519Recipient.Parse` and `SshRsaRecipient.Parse`,
+  given an age identity with a word after it, kept it in the inner exception, which a log shows. They, and
+  `Recipients.Parse` and `ParseOne`, also quoted what stood where an SSH key's type belongs, which could be
+  a misspelt identity or a line of a private key file. `PluginRecipient.Parse` repeated text it did not
+  recognise, such as another program's secret key. None of them does any more.
+- **Custom recipients:** the error of a file that no identity opens showed the text of a custom identity's
+  recipient. It names the type only.
+- **Plugins:** fewer copies of a file key stay in memory, in the buffers its line was collected in and where
+  a malformed answer is refused. A malformed `confirm` is refused with no callbacks too. A pipe to a plugin
+  that breaks is an `AgePluginException`, with what the plugin wrote to stderr.
+- **`Passphrase.TryUnwrap` refuses a passphrase stanza beside others,** as the specification asks. Decrypting
+  a file always did; an identity or plugin of your own that calls it directly now does too.
+- **A work factor above 27** ended in an `ArgumentException` if `MaxWorkFactor` allowed it. It is an
+  `AgeFormatException` that says so: the scrypt implementation can't do more.
+- **SSH keys, as go-age reads them:** an OpenSSH certificate or security key (`sk-…`) in front of another key
+  is refused, and the other key no longer read in its place. A key file whose headers don't say that it is
+  encrypted is read as it is, given its `.pub` file too. A stanza for an RSA key of 512 bits or fewer is no
+  match, not an `IndexOutOfRangeException`. An `ssh-ed25519` stanza with a share of low order is malformed
+  whatever its body.
+- **Security labels:** a label declared twice no longer counts as the same as one declared once, as in go-age.
+- **`DecryptReader`, for a stream that can't seek, and `EncryptReader`** return what they have instead of
+  waiting for more input to fill the buffer, as in go-age, and `DecryptReader` no longer waits for the byte
+  after a chunk. A read returns at most one chunk, so check how much it returned, as with any stream.
+- **Readers:** `ReadAsync` with a token that is already cancelled throws, and the stream can be read on. A null
+  buffer is always refused, and `CanRead` is false once the reader is disposed. `WriteAsync`, in the functions
+  that write, refuses a cancelled token too, and ends the file as any failed write does.
+- **`MaxArmorLineBytes` near `int.MaxValue`** no longer breaks decryption, and memory is taken for an armor
+  line as it grows, not for the longest one allowed.
+- **Arguments of `TryUnwrap`** are checked before a plugin is started or a passphrase asked for, and a disposed
+  identity says so even if there is no stanza to try. A recipient that returns a null stanza ends in an
+  `AgeException` that names it.
+- **`FileKey` and `FileKeyIdentity`** disposed while another thread uses them end that use in an
+  `ObjectDisposedException`, as keys already did.
+
+### Documentation
+
+- The README shows how to encrypt to the keys of an identity file, and what to do in Blazor WebAssembly to
+  read a picked file quickly and to keep the page responsive.
+- It says that the stanzas of tagged recipients follow a change to the age specification that is still open.
+
 ## 1.0.0-rc.2 — 2026-12-28
 
 Changes since 1.0.0-rc.1. The public API is the same.

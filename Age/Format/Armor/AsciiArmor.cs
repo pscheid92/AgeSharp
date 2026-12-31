@@ -13,8 +13,9 @@ internal static class AsciiArmor
     // bytes with CRLF), then the marker line's own indent, within one line's bound, with a
     // line's room to spare: 4 KiB at the defaults. Past this, the input is armor or nothing (a
     // binary file starts with its version line), and the armor reader says which rule it breaks.
+    // No more than 1 GiB, whatever the options, so that a lookahead twice as long still fits an int.
     private static int MaxWhitespaceLookahead(AgeDecryptOptions options) =>
-        2 * AgeLimits.MaxArmorWhitespaceBytes + 2 * options.MaxArmorLineBytes;
+        (int)Math.Min(2L * AgeLimits.MaxArmorWhitespaceBytes + 2L * options.MaxArmorLineBytes, 1 << 30);
 
     private static readonly byte[] Marker = Encoding.ASCII.GetBytes(BeginMarker);
 

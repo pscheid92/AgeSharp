@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using AgeSharp.Streaming;
 
@@ -14,20 +15,21 @@ internal sealed class ArmorStream : Stream
 
     private enum Phase { Begin, Body, End, Done }
 
-    private readonly Stream _source;
+    private readonly EncryptStream _source;
     private bool _disposed;
     private readonly byte[] _sourceScratch = new byte[BytesPerLine];
     private readonly byte[] _scratch = new byte[CharsPerLine + 1];
     private int _scratchOffset;
     private int _scratchLength;
     private Phase _phase = Phase.Begin;
+    private ExceptionDispatchInfo? _cancelled;
 
-    public ArmorStream(Stream source)
+    public ArmorStream(EncryptStream source)
     {
         _source = source;
     }
 
-    public override bool CanRead => true;
+    public override bool CanRead => !_disposed;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
     public override long Length => throw new NotSupportedException();
@@ -39,12 +41,16 @@ internal sealed class ArmorStream : Stream
     }
 
     public override int Read(byte[] buffer, int offset, int count)
-        => Read(buffer.AsSpan(offset, count));
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return Read(buffer.AsSpan(offset, count));
+    }
 
+    // Every line that is ready, or else the next one: like the stream it reads, it does not wait for
+    // plaintext once it has something to give.
     public override int Read(Span<byte> buffer)
     {
-        // Reading would pull from the disposed inner EncryptStream's returned buffers.
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfOver();
 
         var total = 0;
 
@@ -52,20 +58,24 @@ internal sealed class ArmorStream : Stream
         {
             total += EmitReady(buffer[total..]);
 
-            if (total == buffer.Length || _phase == Phase.Done)
+            if (total == buffer.Length || _phase == Phase.Done || (total > 0 && !_source.HasReady(BytesPerLine)))
                 return total;
 
             FillScratch(_phase == Phase.Body ? ReadBodyChunk() : 0);
         }
     }
 
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
     // The same steps as Read, with the body read awaited: the only I/O this stream does.
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfOver();
+        cancellationToken.ThrowIfCancellationRequested(); // before anything is taken, so the stream can be read on
 
         var total = 0;
 
@@ -73,11 +83,18 @@ internal sealed class ArmorStream : Stream
         {
             total += EmitReady(buffer.Span[total..]);
 
-            if (total == buffer.Length || _phase == Phase.Done)
+            if (total == buffer.Length || _phase == Phase.Done || (total > 0 && !_source.HasReady(BytesPerLine)))
                 return total;
 
             FillScratch(_phase == Phase.Body ? await ReadBodyChunkAsync(cancellationToken).ConfigureAwait(false) : 0);
         }
+    }
+
+    private void ThrowIfOver()
+    {
+        // Reading would pull from the disposed inner EncryptStream's returned buffers.
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _cancelled?.Throw();
     }
 
     private int EmitReady(Span<byte> dest)
@@ -124,8 +141,20 @@ internal sealed class ArmorStream : Stream
     private int ReadBodyChunk()
         => _source.ReadAtLeast(_sourceScratch, _sourceScratch.Length, throwOnEndOfStream: false);
 
-    private ValueTask<int> ReadBodyChunkAsync(CancellationToken cancellationToken)
-        => _source.ReadAtLeastAsync(_sourceScratch, _sourceScratch.Length, throwOnEndOfStream: false, cancellationToken);
+    // The source remembers its own failures, but not that it was asked with a cancelled token. By then
+    // this read has taken what it does not give back: carrying on would leave a piece out of the file.
+    private async ValueTask<int> ReadBodyChunkAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _source.ReadAtLeastAsync(_sourceScratch, _sourceScratch.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            _cancelled = ExceptionDispatchInfo.Capture(ex);
+            throw;
+        }
+    }
 
     // Guarded for the same reason as the streams it wraps: _source is an EncryptStream whose
     // Dispose returns pooled buffers, so forwarding a second Dispose would return them twice.

@@ -243,12 +243,15 @@ public class AgePluginTests
         Assert.Contains("frood unplugged", Assert.IsType<AgePluginException>(wrapped.ClientFailure).Message);
     }
 
-    // Recipients must agree on their labels, as they must in a file.
-    [Fact]
-    public void RecipientsWithDifferentLabels_AreRefused()
+    // Recipients must agree on their labels, as they must in a file, in whatever order they give them.
+    [Theory]
+    [InlineData(new[] { "postquantum" }, new string[0], false)]
+    [InlineData(new[] { "postquantum", "frood" }, new[] { "postquantum", "zaphod" }, false)]
+    [InlineData(new[] { "postquantum", "frood" }, new[] { "frood", "postquantum" }, true)]
+    public void RecipientsWithDifferentLabels_AreRefused(string[] first, string[] second, bool same)
     {
         var plugin = new AgePlugin("frood");
-        plugin.HandleRecipient(data => new Labelled(data[0] == 1 ? ["postquantum"] : []));
+        plugin.HandleRecipient(data => new Labelled(data[0] == 1 ? first : second));
 
         var wrapped = InProcessPlugin.Run(plugin, "recipient-v1", conn =>
         {
@@ -257,13 +260,25 @@ public class AgePluginTests
             conn.WriteStanza("wrap-file-key", [], FileKey);
             conn.WriteStanza("extension-labels", [], []);
             conn.WriteStanza("done", [], []);
-            var error = conn.ReadNextStanza();
+            var reply = conn.ReadNextStanza();
+
             conn.WriteStanza("ok", [], []);
-            return error;
+
+            while (reply.Type != "error" && conn.ReadNextStanza().Type != "done")
+                conn.WriteStanza("ok", [], []);
+
+            return reply;
         });
 
+        if (same)
+        {
+            Assert.Equal(0, wrapped.ExitCode);
+            Assert.Equal("labels", wrapped.Result!.Type);
+            return;
+        }
+
         Assert.Equal(3, wrapped.ExitCode);
-        Assert.Equal("error", wrapped.Result.Type);
+        Assert.Equal("error", wrapped.Result!.Type);
         Assert.Equal(["recipient", "1"], wrapped.Result.Args);
         Assert.Contains("labels", Encoding.UTF8.GetString(wrapped.Result.Body));
     }

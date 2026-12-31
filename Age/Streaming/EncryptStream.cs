@@ -20,7 +20,7 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
     private bool _emittedFinal;
     private bool _pendingByte;
 
-    public override bool CanRead => true;
+    public override bool CanRead => !_buffers.IsDisposed;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
     public override long Length => throw new NotSupportedException();
@@ -32,8 +32,12 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
     }
 
     public override int Read(byte[] buffer, int offset, int count)
-        => Read(buffer.AsSpan(offset, count));
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return Read(buffer.AsSpan(offset, count));
+    }
 
+    // What is ready, or else a chunk, as go-age reads: the next one may be long in coming.
     public override int Read(Span<byte> buffer)
     {
         using var reading = _buffers.BeginRead(this);
@@ -41,18 +45,10 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
 
         try
         {
-            var total = 0;
-
-            while (true)
-            {
-                total += EmitReady(buffer[total..]);
-
-                // Short of a full buffer, EmitReady has handed out everything encrypted so far.
-                if (total == buffer.Length || _emittedFinal)
-                    return total;
-
+            if (NeedsAChunk(buffer.Length))
                 EncryptChunk(ReadPlaintext());
-            }
+
+            return EmitReady(buffer);
         }
         catch (Exception ex)
         {
@@ -61,29 +57,25 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
         }
     }
 
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
     // The same steps as Read, with the plaintext read awaited: the only I/O this stream does.
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         using var reading = _buffers.BeginRead(this);
         ThrowIfFailed();
+        cancellationToken.ThrowIfCancellationRequested(); // before anything is read, so the stream can be read on
 
         try
         {
-            var total = 0;
-
-            while (true)
-            {
-                total += EmitReady(buffer.Span[total..]);
-
-                // Short of a full buffer, EmitReady has handed out everything encrypted so far.
-                if (total == buffer.Length || _emittedFinal)
-                    return total;
-
+            if (NeedsAChunk(buffer.Length))
                 EncryptChunk(await ReadPlaintextAsync(cancellationToken).ConfigureAwait(false));
-            }
+
+            return EmitReady(buffer.Span);
         }
         catch (Exception ex)
         {
@@ -91,6 +83,13 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
             throw;
         }
     }
+
+    /// <summary>Whether <paramref name="count"/> bytes, or all that are left, can be read without reading plaintext.</summary>
+    public bool HasReady(int count) => _emittedFinal || Ready >= count;
+
+    private int Ready => _preamble.Length - _preambleOffset + _chunkLength - _chunkOffset;
+
+    private bool NeedsAChunk(int wanted) => wanted > 0 && !HasReady(1);
 
     // A failed read has already consumed the look-ahead byte. Carrying on would encrypt the
     // plaintext without it, and the result would still authenticate — so fail every read.
@@ -107,7 +106,6 @@ internal sealed class EncryptStream(byte[] headerBytes, byte[] payloadNonce, Pay
 
         return total;
     }
-
 
     // bytesRead counts the look-ahead byte: ChunkSize + 1 means another chunk follows.
     private void EncryptChunk(int bytesRead)

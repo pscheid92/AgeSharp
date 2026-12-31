@@ -602,7 +602,7 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
     /// <inheritdoc cref="Unlock(Header)"/>
     internal static FileKey Unlock(Header header, IIdentity[] tryOrder)
     {
-        RequirePassphraseAlone(header);
+        RequirePassphraseAlone(header.Stanzas);
 
         var owned = FileKey.UnwrapFrom(header.Stanzas, tryOrder) ?? throw IdentityMismatches.For(header.Stanzas, tryOrder);
 
@@ -622,9 +622,9 @@ public sealed class Identities : IReadOnlyList<IIdentity>, IDisposable
 
     /// <summary>A file that is encrypted to a passphrase is encrypted to nothing else (age.md).</summary>
     /// <exception cref="AgeFormatException">It is encrypted to something else too.</exception>
-    internal static void RequirePassphraseAlone(Header header)
+    internal static void RequirePassphraseAlone(IReadOnlyList<Stanza> stanzas)
     {
-        if (header.Stanzas.Count > 1 && header.Stanzas.Any(s => s.Type == "scrypt"))
+        if (stanzas.Count > 1 && stanzas.Any(s => s.Type == "scrypt"))
             throw new AgeFormatException("scrypt stanza must be the only stanza in the header");
     }
 
