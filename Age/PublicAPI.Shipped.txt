@@ -215,6 +215,8 @@ static AgeSharp.MlKem768X25519Identity.Generate() -> AgeSharp.MlKem768X25519Iden
 static AgeSharp.MlKem768X25519Identity.Parse(string! s) -> AgeSharp.MlKem768X25519Identity!
 static AgeSharp.MlKem768X25519Recipient.Parse(string! s) -> AgeSharp.MlKem768X25519Recipient!
 static AgeSharp.P256TagRecipient.Parse(string! s) -> AgeSharp.P256TagRecipient!
+static AgeSharp.Passphrase.FromUtf8(System.ReadOnlySpan<byte> utf8, int workFactor = 18, int maxWorkFactor = 22) -> AgeSharp.Passphrase!
+static AgeSharp.PluginIdentity.FromPluginName(string! pluginName, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.PluginIdentity!
 static AgeSharp.PluginIdentity.Parse(string! s, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.PluginIdentity!
 static AgeSharp.PluginRecipient.Parse(string! s, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.PluginRecipient!
 static AgeSharp.Recipients.Parse(string! text, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.Recipients!

@@ -4,9 +4,9 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
-## Unreleased
+## 1.0.0-rc.3 — 2026-12-31
 
-Changes since 1.0.0-rc.2. The public API has what "Added" names, and is otherwise the same.
+Changes since 1.0.0-rc.2. The public API gains the two methods under "Added", and is otherwise the same.
 
 ### Added
 
