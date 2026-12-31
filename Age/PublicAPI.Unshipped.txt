@@ -1,2 +1,3 @@
 #nullable enable
 static AgeSharp.Passphrase.FromUtf8(System.ReadOnlySpan<byte> utf8, int workFactor = 18, int maxWorkFactor = 22) -> AgeSharp.Passphrase!
+static AgeSharp.PluginIdentity.FromPluginName(string! pluginName, AgeSharp.IPluginCallbacks? plugins = null) -> AgeSharp.PluginIdentity!

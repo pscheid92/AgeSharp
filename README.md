@@ -511,6 +511,13 @@ class Prompts : IPluginCallbacks
 using var keys = Identities.Parse(File.ReadAllText("keys.txt"), new Prompts());
 ```
 
+A plugin that finds its keys itself, on a hardware token say, needs only its name, as with
+`age -j yubikey`:
+
+```csharp
+new Identities(PluginIdentity.FromPluginName("yubikey", new Prompts())).Decrypt(input, output);
+```
+
 Without callbacks, every request is answered as a failure, as the plugin protocol says for a
 client with no user interface; so is a callback that throws. `Waiting` is called once a plugin
 has kept the operation waiting five seconds, usually for a touch. A plugin's security labels

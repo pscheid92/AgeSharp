@@ -40,6 +40,22 @@ public sealed class PluginIdentity : IIdentityWithRecipient
         return new PluginIdentity(s, plugins);
     }
 
+    /// <summary>
+    /// An identity that names a plugin and carries no data for it, for a plugin that finds its
+    /// keys itself, on a hardware token say. It is go-age's <c>NewIdentityWithoutData</c>, which
+    /// <c>age -j NAME</c> uses.
+    /// </summary>
+    /// <param name="pluginName">The plugin's name: <c>yubikey</c> runs <c>age-plugin-yubikey</c>.</param>
+    /// <param name="plugins">
+    /// Lets the plugin talk to the user, as in <see cref="Parse"/>.
+    /// </param>
+    /// <exception cref="FormatException">The name is not a valid plugin name.</exception>
+    public static PluginIdentity FromPluginName(string pluginName, IPluginCallbacks? plugins = null)
+    {
+        ArgumentNullException.ThrowIfNull(pluginName);
+        return new PluginIdentity(PluginKeys.EncodeIdentity(PluginNameValidator.Validate(pluginName), []), plugins);
+    }
+
     internal string PluginName { get; }
 
     /// <summary>

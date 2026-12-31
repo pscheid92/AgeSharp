@@ -138,6 +138,35 @@ public class PluginIdentityRecipientTests
         }
     }
 
+    // As age -j batchpass. Here, not with the other tests of FromPluginName, because tests of one
+    // class do not run in parallel and the passphrase is in the process's environment.
+    [SkippableFact]
+    public void Interop_BatchpassFromItsName()
+    {
+        Skip.IfNot(OnPath("age-plugin-batchpass"), "age-plugin-batchpass not found on PATH");
+
+        const string passphrase = "batchpass by name";
+        var plaintext = "encrypted to a plugin's name"u8.ToArray();
+
+        Environment.SetEnvironmentVariable("AGE_PASSPHRASE", passphrase);
+        Environment.SetEnvironmentVariable("AGE_PASSPHRASE_WORK_FACTOR", "10");
+
+        try
+        {
+            var identity = PluginIdentity.FromPluginName("batchpass");
+            var ciphertext = new Recipients(identity.Recipient).Encrypt(plaintext);
+
+            using var scrypt = new AgeSharp.Passphrase(passphrase);
+            Assert.Equal(plaintext, new Identities(scrypt).Decrypt(ciphertext));
+            Assert.Equal(plaintext, new Identities(identity).Decrypt(ciphertext));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AGE_PASSPHRASE", null);
+            Environment.SetEnvironmentVariable("AGE_PASSPHRASE_WORK_FACTOR", null);
+        }
+    }
+
     // --- Helpers ------------------------------------------------------------------------------
 
     private static (LabelledStanzas Stanzas, string Sent) Wrap(PluginRecipient recipient, Action<PluginConnection> plugin)

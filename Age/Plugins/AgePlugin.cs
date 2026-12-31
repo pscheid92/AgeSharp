@@ -114,7 +114,7 @@ public sealed class AgePlugin
     /// Handle the result as a secret if the data is one.
     /// </summary>
     public string EncodeIdentity(ReadOnlySpan<byte> data) =>
-        Bech32.Encode($"age-plugin-{Name}-", data).ToUpperInvariant();
+        PluginKeys.EncodeIdentity(Name, data);
 
     /// <summary>
     /// Runs the state machine that <paramref name="args"/> names
