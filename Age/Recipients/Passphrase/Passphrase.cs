@@ -17,7 +17,8 @@ namespace AgeSharp;
 /// <para>
 /// Only a UTF-8 copy of the passphrase is kept, and <see cref="Dispose"/> clears it. A
 /// <see cref="string"/> cannot be cleared by anyone, so where the passphrase is held for long,
-/// pass characters the caller can clear (<see cref="Passphrase(ReadOnlySpan{char})"/>).
+/// pass characters or UTF-8 bytes the caller can clear
+/// (<see cref="Passphrase(ReadOnlySpan{char})"/>, <see cref="FromUtf8"/>).
 /// </para>
 /// <para>
 /// Decrypting refuses a stanza whose work factor is above <see cref="MaxWorkFactor"/>: the work
@@ -96,6 +97,23 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     {
     }
 
+    /// <summary>
+    /// A passphrase from UTF-8 bytes the caller can clear once this returns, for a host that holds
+    /// its secrets as bytes: no string or characters are made of them.
+    /// </summary>
+    /// <param name="utf8">The passphrase in UTF-8, used as it is, without a check.</param>
+    /// <param name="workFactor">The scrypt cost as log2(N), 1 to 22. Default: 18, as the age CLI's.</param>
+    /// <param name="maxWorkFactor">The <see cref="MaxWorkFactor"/>, 1 to 30. Default: 22.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="workFactor"/> is outside 1 to 22, or <paramref name="maxWorkFactor"/> outside 1 to 30.
+    /// </exception>
+    public static Passphrase FromUtf8(ReadOnlySpan<byte> utf8, int workFactor = DefaultWorkFactor, int maxWorkFactor = ReadableWorkFactor)
+    {
+        // Checked before the copy is made, so that a refused maximum leaves none behind.
+        var maximum = CheckedMaximum(maxWorkFactor);
+        return new Passphrase(utf8.ToArray(), workFactor) { MaxWorkFactor = maximum };
+    }
+
     // The work factor is checked here, so a bad one cannot overflow 1 << workFactor or write a
     // stanza that other readers refuse.
     private Passphrase(byte[] utf8, int workFactor)
@@ -123,11 +141,14 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     public int MaxWorkFactor
     {
         get => _maxWorkFactor;
-        init => _maxWorkFactor = value is >= 1 and <= LargestWorkFactor
+        init => _maxWorkFactor = CheckedMaximum(value);
+    }
+
+    private static int CheckedMaximum(int value) =>
+        value is >= 1 and <= LargestWorkFactor
             ? value
             : throw new ArgumentOutOfRangeException(nameof(MaxWorkFactor), value,
                 $"the maximum scrypt work factor must be between 1 and {LargestWorkFactor}");
-    }
 
     /// <summary>Wraps the file key under a key derived from the passphrase with a fresh salt.</summary>
     /// <remarks>

@@ -6,7 +6,12 @@ since the last release is collected under "Unreleased".
 
 ## Unreleased
 
-Changes since 1.0.0-rc.2. The public API is the same.
+Changes since 1.0.0-rc.2. The public API has what "Added" names, and is otherwise the same.
+
+### Added
+
+- **A passphrase from UTF-8 bytes:** `Passphrase.FromUtf8`, for a host that holds
+  its secrets as bytes it can clear.
 
 ### Fixed
 
