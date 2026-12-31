@@ -39,6 +39,39 @@ public class PassphraseTests
     }
 
     [Theory]
+    [InlineData("correct horse")]
+    [InlineData("pässwörd 🔑")]
+    public void ThePassphraseFromUtf8_IsTheSameAsFromCharacters(string text)
+    {
+        using var characters = new Passphrase(text, 10);
+        using var bytes = Passphrase.FromUtf8(System.Text.Encoding.UTF8.GetBytes(text), 10);
+
+        Assert.Equal(Plaintext, new Identities(characters).Decrypt(new Recipients(bytes).Encrypt(Plaintext)));
+        Assert.Equal(Plaintext, new Identities(bytes).Decrypt(new Recipients(characters).Encrypt(Plaintext)));
+    }
+
+    [Fact]
+    public void ThePassphraseFromUtf8_IsCopied_SoTheCallerCanClearIt()
+    {
+        var utf8 = "correct horse"u8.ToArray();
+        using var passphrase = Passphrase.FromUtf8(utf8);
+        Array.Clear(utf8);
+
+        using var same = new Passphrase("correct horse", 10);
+        Assert.Equal(Plaintext, new Identities(passphrase).Decrypt(new Recipients(same).Encrypt(Plaintext)));
+    }
+
+    // The copy is the object's own: disposing it leaves the caller's bytes alone.
+    [Fact]
+    public void DisposingThePassphraseFromUtf8_LeavesTheCallersBytes()
+    {
+        var utf8 = "correct horse"u8.ToArray();
+        Passphrase.FromUtf8(utf8).Dispose();
+
+        Assert.Equal("correct horse"u8.ToArray(), utf8);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(23)]
     public void AWorkFactorOtherReadersRefuse_IsRefused(int workFactor)
@@ -46,6 +79,7 @@ public class PassphraseTests
         var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw", workFactor));
         Assert.Contains("must be between 1 and 22", ex.Message, StringComparison.Ordinal);
         Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw".AsSpan(), workFactor));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Passphrase.FromUtf8("pw"u8, workFactor));
     }
 
     [Fact]
@@ -75,6 +109,11 @@ public class PassphraseTests
         using var passphrase = new Passphrase("pw");
 
         Assert.Equal(22, passphrase.MaxWorkFactor);
+
+        using var fromUtf8 = Passphrase.FromUtf8("pw"u8);
+        using var raised = Passphrase.FromUtf8("pw"u8, maxWorkFactor: 24);
+        Assert.Equal(22, fromUtf8.MaxWorkFactor);
+        Assert.Equal(24, raised.MaxWorkFactor);
     }
 
     [Theory]
@@ -84,6 +123,7 @@ public class PassphraseTests
     {
         var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new Passphrase("pw") { MaxWorkFactor = maximum });
         Assert.Contains("must be between 1 and 30", ex.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Passphrase.FromUtf8("pw"u8, maxWorkFactor: maximum));
     }
 
     [Theory]

@@ -10,6 +10,8 @@ Changes since 1.0.0-rc.2. The public API has what "Added" names, and is otherwis
 
 ### Added
 
+- **A passphrase from UTF-8 bytes:** `Passphrase.FromUtf8`, for a host that holds
+  its secrets as bytes it can clear.
 - **A plugin identity from the plugin's name:** `PluginIdentity.FromPluginName`, for a plugin
   that needs no identity data, as go-age's `NewIdentityWithoutData` (`age -j NAME`).
 
