@@ -19,7 +19,7 @@ internal static partial class KeyText
     /// case. Such text is never repeated in an error: it would put the key in a log.
     /// </summary>
     public static bool HoldsASecretKey(string s) =>
-        HoldsAnIdentity(s) || s.Contains("-----BEGIN", StringComparison.Ordinal);
+        HoldsAnIdentity(s) || s.Contains("-----BEGIN", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether the text holds an age identity, anywhere in it, in either case.</summary>
     public static bool HoldsAnIdentity(string s) =>
@@ -108,11 +108,12 @@ internal static partial class KeyText
     /// </summary>
     /// <remarks>
     /// Only the error changes: what is read is decided by the parser, as go-age decides it, and
-    /// a key is read whatever its comment or the lines after it say.
+    /// a key is read whatever its comment or the lines after it say. Where the text holds a
+    /// secret key, <paramref name="error"/> is left out altogether: a log shows inner exceptions too.
     /// </remarks>
     public static FormatException RefusedSshPublicKey(string authorizedKeys, FormatException error) =>
         !HoldsASecretKey(authorizedKeys) ? error
-        : HoldsASecretKey(KeyFields(authorizedKeys)) ? new FormatException(IdentityGivenAsARecipient, error)
+        : HoldsASecretKey(KeyFields(authorizedKeys)) ? new FormatException(IdentityGivenAsARecipient)
         : new FormatException("invalid authorized_keys text; it is not quoted, as it holds what looks like a secret key");
 
     // The key type and the key: the first two fields of the first line that is neither blank nor

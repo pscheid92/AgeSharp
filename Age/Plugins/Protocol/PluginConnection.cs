@@ -170,9 +170,10 @@ internal sealed class PluginConnection : IDisposable
         {
             return _channel.Read();
         }
-        catch (EndOfStreamException ex)
+        catch (IOException ex)
         {
-            // A plugin that died mid-stanza: as when it dies between two, its stderr says why.
+            // A plugin that died mid-stanza (an EndOfStreamException), or a pipe that broke: as when
+            // it dies between two stanzas, its stderr says why.
             throw Failure(ex.Message);
         }
     }
@@ -204,9 +205,10 @@ internal sealed class PluginConnection : IDisposable
                 _process.Kill(entireProcessTree: true);
                 _process.WaitForExit(ExitGraceMilliseconds);
             }
-            catch (InvalidOperationException)
+            catch
             {
-                // Raced us and exited on its own between the wait and the kill.
+                // Raced us and exited on its own between the wait and the kill, or it cannot be
+                // killed. Either way the rest is still to be cleaned up.
             }
         }
 

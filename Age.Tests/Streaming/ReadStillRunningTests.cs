@@ -36,12 +36,12 @@ public class ReadStillRunningTests
         ["Read"] = (reader, io) => Task.Run(() =>
         {
             var buffer = new byte[2 * Chunk];
-            io.Received.Write(buffer, 0, reader.Read(buffer));
+            io.Received.Write(buffer, 0, reader.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false));
         }),
         ["ReadAsync"] = async (reader, io) =>
         {
             var buffer = new byte[2 * Chunk];
-            io.Received.Write(buffer, 0, await reader.ReadAsync(buffer));
+            io.Received.Write(buffer, 0, await reader.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false));
         },
         ["CopyTo"] = (reader, io) => Task.Run(() => reader.CopyTo(io.Destination)),
         ["CopyToAsync"] = (reader, io) => reader.CopyToAsync(io.Destination),

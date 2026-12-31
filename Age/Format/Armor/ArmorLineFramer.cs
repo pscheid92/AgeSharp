@@ -27,11 +27,11 @@ internal readonly ref struct ArmorLine(ReadOnlySpan<byte> text, bool endedWithCr
 /// </summary>
 /// <remarks>
 /// Nothing is allocated per line. A line that arrives whole is handed out where it lies in the
-/// input; only one split across two feeds is copied, into a buffer of the bound's size.
+/// input; only one split across two feeds is copied, into a buffer that grows with the line.
 /// </remarks>
 internal sealed class ArmorLineFramer(int maxLineBytes = AgeLimits.MaxArmorLineBytes)
 {
-    private readonly byte[] _pending = new byte[maxLineBytes];
+    private byte[] _pending = [];
     private int _pendingLength;
 
     /// <summary>
@@ -44,13 +44,12 @@ internal sealed class ArmorLineFramer(int maxLineBytes = AgeLimits.MaxArmorLineB
         var lf = input.IndexOf((byte)'\n');
         var part = lf < 0 ? input : input[..lf];
 
-        if (_pendingLength + part.Length > maxLineBytes)
+        if (part.Length > maxLineBytes - _pendingLength)
             throw new AgeFormatException($"armor line exceeds {maxLineBytes} bytes");
 
         if (lf < 0)
         {
-            part.CopyTo(_pending.AsSpan(_pendingLength));
-            _pendingLength += part.Length;
+            Keep(part);
             input = default;
             line = default;
             return false;
@@ -64,9 +63,20 @@ internal sealed class ArmorLineFramer(int maxLineBytes = AgeLimits.MaxArmorLineB
             return true;
         }
 
-        part.CopyTo(_pending.AsSpan(_pendingLength));
-        line = TakePending(_pendingLength + part.Length, endedWithLf: true);
+        Keep(part);
+        line = TakePending(endedWithLf: true);
         return true;
+    }
+
+    private void Keep(ReadOnlySpan<byte> part)
+    {
+        var length = _pendingLength + part.Length;
+
+        if (length > _pending.Length)
+            Array.Resize(ref _pending, (int)Math.Clamp(2L * length, 128, Array.MaxLength));
+
+        part.CopyTo(_pending.AsSpan(_pendingLength));
+        _pendingLength = length;
     }
 
     /// <summary>Ends the input: the last line, if it had no LF.</summary>
@@ -78,12 +88,13 @@ internal sealed class ArmorLineFramer(int maxLineBytes = AgeLimits.MaxArmorLineB
             return false;
         }
 
-        line = TakePending(_pendingLength, endedWithLf: false);
+        line = TakePending(endedWithLf: false);
         return true;
     }
 
-    private ArmorLine TakePending(int length, bool endedWithLf)
+    private ArmorLine TakePending(bool endedWithLf)
     {
+        var length = _pendingLength;
         _pendingLength = 0;
         return Line(_pending.AsSpan(0, length), endedWithLf);
     }

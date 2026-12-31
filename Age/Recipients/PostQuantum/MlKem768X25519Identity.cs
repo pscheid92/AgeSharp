@@ -128,17 +128,15 @@ public sealed class MlKem768X25519Identity : IIdentityWithRecipient, IDisposable
     /// </summary>
     /// <exception cref="AgeFormatException">A stanza claims to be mlkem768x25519 but is malformed.</exception>
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
-    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
-        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    }
 
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
-        FileKey.RequireBuffer(fileKey);
-
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
         if (stanza.Type != AgeProtocol.MlKemStanzaType)
             return false;
 

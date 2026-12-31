@@ -1,5 +1,6 @@
 using System.Text;
 using AgeSharp;
+using AgeSharp.Crypto.Encodings;
 using Xunit;
 
 namespace Age.Tests.Errors;
@@ -105,6 +106,81 @@ public class SecretKeysInErrorsTests
         Assert.Equal($"expected begin marker, got: \"{BeginMarker} \"", ex.Message);
     }
 
+    // Something after the key makes the line look like an SSH public key: a type, then the key.
+    [Fact]
+    public void AnIdentityGivenAsAnSshRecipient_IsNeverRepeated()
+    {
+        foreach (var key in Keys())
+        {
+            foreach (var text in new[] { $"{key} work", $"{key.ToLowerInvariant()} work", $"{key}\twork laptop", $"ssh-ed25519 {key}", $"ssh-ed25519 AAAA {key}", $"# mine\n{key} work\n" })
+                AssertNoSshRecipientParserRepeats(key[(key.LastIndexOf('1') + 1)..], text);
+        }
+    }
+
+    // Nothing says of these that they are secret: a key whose name is misspelt, and a line from the
+    // middle of a private key file. So a type that no SSH key has is not repeated.
+    [Fact]
+    public void ASecretThatDoesNotLookLikeOne_IsNeverRepeatedAsAnSshKeyType()
+    {
+        using var identity = X25519Identity.Generate();
+        var key = identity.ToSecretString();
+        var line = SshKeys.RsaPem().Split('\n')[3].Trim();
+
+        AssertNoSshRecipientParserRepeats(key[(key.LastIndexOf('1') + 1)..], key.Replace("SECRET", "SECERT", StringComparison.Ordinal) + " work");
+        AssertNoSshRecipientParserRepeats(line, line + " work");
+        AssertNoSshRecipientParserRepeats(line, "ssh-" + line + " work");
+    }
+
+    // The same key, given to everything else that reads keys, alone, in a file and in a protected one.
+    [Fact]
+    public void AMisspeltIdentity_IsNeverRepeated()
+    {
+        using var identity = X25519Identity.Generate();
+        using var postQuantum = MlKem768X25519Identity.Generate();
+        using var passphrase = new Passphrase("pw", 1);
+
+        foreach (var key in new[] { identity.ToSecretString(), postQuantum.ToSecretString(), Bech32.Encode("age-plugin-test-", new byte[32]).ToUpperInvariant() })
+        {
+            var data = key[(key.LastIndexOf('1') + 1)..];
+
+            foreach (var text in new[]
+                     {
+                         key.Replace("SECRET", "SECERT").Replace("PLUGIN", "PLUIGN"), key[4..], data, key[..^1] + "b", key.Replace("AGE-", "AGE- ").Replace("KEY", "KYE").Replace("PLUGIN", "PLUIGN"),
+                     })
+            {
+                var file = $"# mine\n{text}\n";
+                var locked = new Recipients(passphrase).Encrypt(System.Text.Encoding.UTF8.GetBytes(file));
+
+                foreach (var parse in new Action[]
+                         {
+                             () => Identities.Parse(file), () => Identities.ParseOne(text), () => X25519Identity.Parse(text), () => MlKem768X25519Identity.Parse(text),
+                             () => PluginIdentity.Parse(text), () => SshIdentity.Parse(text), () => SshIdentity.Parse(text, () => null),
+                             () => new Identities(new EncryptedIdentityFile(locked, () => "pw".ToCharArray())).Decrypt(new Recipients(identity.Recipient).Encrypt("x"u8.ToArray())),
+                             () => Recipients.Parse(file), () => Recipients.ParseOne(text), () => X25519Recipient.Parse(text), () => MlKem768X25519Recipient.Parse(text),
+                             () => P256TagRecipient.Parse(text), () => MlKem768P256TagRecipient.Parse(text), () => PluginRecipient.Parse(text), () => Recipients.ParsePostQuantum(file),
+                         })
+                {
+                    var ex = Record.Exception(parse);
+                    Assert.True(ex is FormatException or AgeException, $"{ex}");
+                    Assert.DoesNotContain(data[..6], ex.ToString(), StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(data[^7..^1], ex.ToString(), StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
+    }
+
+    // The likeliest one: a Nostr secret key, which is Bech32 as well.
+    [Fact]
+    public void AnotherProgramsSecretKey_IsNotRepeatedByThePluginRecipientParser()
+    {
+        var key = Bech32.Encode("nsec", new byte[32]);
+
+        var ex = Assert.Throws<FormatException>(() => PluginRecipient.Parse(key));
+
+        Assert.Equal("invalid recipient encoding: a plugin recipient starts with age1 and the plugin's name", ex.Message);
+        Assert.DoesNotContain(key[5..], ex.ToString(), StringComparison.Ordinal);
+    }
+
     // --- helpers ------------------------------------------------------------------------------
 
     private static IEnumerable<string> Keys()
@@ -115,6 +191,21 @@ public class SecretKeysInErrorsTests
         yield return x25519.ToSecretString();
         yield return postQuantum.ToSecretString();
         yield return new AgePlugin("example").EncodeIdentity([1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    private static void AssertNoSshRecipientParserRepeats(string secret, string text)
+    {
+        foreach (var parse in new Action<string>[]
+                 {
+                     s => SshEd25519Recipient.Parse(s), s => SshRsaRecipient.Parse(s), s => Recipients.ParseOne(s),
+                     s => Recipients.Parse(s), s => SshIdentity.Parse(SshKeys.Ed25519Pem(), s, () => null),
+                 })
+        {
+            var shown = Assert.Throws<FormatException>(() => parse(text)).ToString();
+
+            foreach (var part in new[] { secret[..6], secret[^6..] })
+                Assert.DoesNotContain(part, shown, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     // The whole exception, as a log shows it: its message, and those inside it. What is secret

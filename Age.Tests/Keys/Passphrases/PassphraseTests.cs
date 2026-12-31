@@ -136,6 +136,40 @@ public class PassphraseTests
         Assert.Equal(maximum, passphrase.MaxWorkFactor);
     }
 
+    // The memory for more is beyond what the scrypt implementation can address, so it is refused as
+    // a limit of the file's, before any work.
+    [Theory]
+    [InlineData(28)]
+    [InlineData(30)]
+    public void AWorkFactorBeyondTheImplementation_IsRefused_WhateverTheMaximum(int workFactor)
+    {
+        using var passphrase = new Passphrase("pw") { MaxWorkFactor = 30 };
+        var stanza = new Stanza("scrypt", ["AAAAAAAAAAAAAAAAAAAAAA", $"{workFactor}"], new byte[32]);
+
+        var ex = Assert.Throws<AgeFormatException>(() => passphrase.TryUnwrap([stanza], new byte[16]));
+
+        Assert.Equal($"scrypt work factor {workFactor} exceeds maximum 27", ex.Message);
+    }
+
+    // The spec asks this of the identity, not only of whoever decrypts with it: a plugin built on a
+    // passphrase is given the stanzas and nothing else.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStanzaBesideAnother_IsRefusedByThePassphraseItself(bool first)
+    {
+        using var alice = X25519Identity.Generate();
+        using var passphrase = new Passphrase("pw", 1);
+        var (ours, other) = (Assert.Single(passphrase.Wrap(new byte[16])), Assert.Single(alice.Recipient.Wrap(new byte[16])));
+
+        var ex = Assert.Throws<AgeFormatException>(() => passphrase.TryUnwrap(first ? [ours, other] : [other, ours], new byte[16]));
+
+        Assert.Equal("scrypt stanza must be the only stanza in the header", ex.Message);
+        Assert.Throws<AgeFormatException>(() => passphrase.TryUnwrap([ours, ours], new byte[16]));
+        Assert.False(passphrase.TryUnwrap([other, other], new byte[16]));
+        Assert.True(passphrase.TryUnwrap([ours], new byte[16]));
+    }
+
     [Fact]
     public void ADisposedPassphrase_IsUsedNoMore()
     {

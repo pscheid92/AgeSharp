@@ -82,7 +82,7 @@ public sealed class EncryptedIdentityFile : IIdentity
     /// <exception cref="ObjectDisposedException">The file has been disposed.</exception>
     public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanzas);
+        FileKey.RequireArguments(stanzas, fileKey);
 
         lock (_lock)
         {
@@ -135,7 +135,7 @@ public sealed class EncryptedIdentityFile : IIdentity
     {
         // Looked at first, as in go-age: a passphrase typed for a file that none opens is of no use.
         var header = AgeHeader.Read(new MemoryStream(_contents)).Parsed;
-        Identities.RequirePassphraseAlone(header);
+        Identities.RequirePassphraseAlone(header.Stanzas);
 
         if (header.Stanzas is not [{ Type: "scrypt" }])
             throw new AgeAuthenticationException("the identity file is not encrypted to a passphrase");

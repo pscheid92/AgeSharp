@@ -154,11 +154,13 @@ public class UntrustedTextInErrorsTests
     // --- an SSH key ---------------------------------------------------------------------------
 
     [Fact]
-    public void ARecipientLinesKeyType_IsQuotedInTheError()
+    public void ARecipientLinesKeyType_IsNotRepeatedUnlessItIsOne()
     {
         var ex = Assert.Throws<FormatException>(() => Recipients.ParseOne("ssh-" + Hostile + "evil AAAA"));
+        var another = Assert.Throws<FormatException>(() => Recipients.ParseOne("ssh-dss AAAA"));
 
-        Assert.Equal("unsupported SSH key type: \"ssh-\\x1b[2J\\x1b]0;owned\\x07evil\"", ex.Message);
+        Assert.Equal("unsupported SSH key type: \"ssh-dss\"", another.Message);
+        Assert.Equal("unsupported SSH key type: only ssh-ed25519 and ssh-rsa keys work with age", ex.Message);
     }
 
     // --- a plugin -----------------------------------------------------------------------------

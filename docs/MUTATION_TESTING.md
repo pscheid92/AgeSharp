@@ -112,7 +112,7 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 **`FileKey.cs`** (3)
 
 - *secret*: `key.Dispose();` removed (twice)
-- *done already*: `return;` removed
+- *race*: `KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);` removed, when copying
 
 **`Streaming/PayloadKey.cs`** (1)
 
@@ -122,11 +122,10 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 
 - *done already*: `nonce.Clear();` removed
 
-**`Streaming/DecryptStream.cs`** (6)
+**`Streaming/DecryptStream.cs`** (4)
 
 - *browser*: `_buffers.ThrowIfDisposed(this);` removed, after the chunk was read
-- *empty*: `prevPlaintextLength > _plaintextLength` → `prevPlaintextLength >= _plaintextLength`
-- *overwritten*: `_hasSavedByte = false` → `_hasSavedByte = true` (twice)
+- *empty*: `previousLength > _plaintextLength` → `previousLength >= _plaintextLength`
 - *nothing held*: `ciphertext.Dispose();` removed
 - *nothing held*: `base.Dispose(disposing);` removed
 
@@ -163,10 +162,10 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *secret*: `ZeroMemory(wrapKey);` removed (twice)
 - *secret*: `ZeroMemory(candidate);` removed
 
-**`Recipients/X25519/X25519Identity.cs`** (9)
+**`Recipients/X25519/X25519Identity.cs`** (8)
 
 - *slower*: `Interlocked.CompareExchange(ref _publicKey, key, null) ?? key` → `key`
-- *two checks*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed (twice)
+- *two checks*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed, when giving the secret key
 - *secret*: `ZeroMemory(rawCopy);` removed
 - *race*: `KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);` removed, when decrypting
 - *secret*: `ZeroMemory(candidate);` removed
@@ -179,9 +178,9 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *secret*: `ZeroMemory(wrapKey);` removed
 - *secret*: `ZeroMemory(sharedSecret);` removed
 
-**`Recipients/PostQuantum/MlKem768X25519Identity.cs`** (6)
+**`Recipients/PostQuantum/MlKem768X25519Identity.cs`** (5)
 
-- *two checks*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed (twice)
+- *two checks*: `ObjectDisposedException.ThrowIf(_disposed, this);` removed, when giving the secret key
 - *secret*: `ZeroMemory(seedCopy);` removed
 - *race*: `KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);` removed, when decrypting
 - *secret*: `ZeroMemory(candidate);` removed
@@ -250,6 +249,11 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *cannot happen*: `"canonicality check failed"` → `""`
 - *secret*: `reencoded.Clear();` removed
 
+**`Format/Armor/ArmorLineFramer.cs`** (2)
+
+- *buffer size*: `_pending = []` → `_pending = [default]`
+- *buffer size*: `length > _pending.Length` → `length >= _pending.Length`
+
 **`Format/Armor/ArmorStream.cs`** (2)
 
 - *two checks*: `disposing && !_disposed` → `disposing || !_disposed`
@@ -261,8 +265,8 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 
 **`Format/Armor/AsciiArmor.cs`** (5)
 
-- *which error*: `2 * AgeLimits.MaxArmorWhitespaceBytes` → `2 / AgeLimits.MaxArmorWhitespaceBytes`
-- *which error*: `2 * options.MaxArmorLineBytes` → `2 / options.MaxArmorLineBytes`
+- *which error*: `2L * AgeLimits.MaxArmorWhitespaceBytes` → `2L / AgeLimits.MaxArmorWhitespaceBytes`
+- *which error*: `2L * options.MaxArmorLineBytes` → `2L / options.MaxArmorLineBytes`
 - *which error*: `prefix.Length >= bound` → `prefix.Length > bound`
 - *which error*: `whitespace >= bound` → `whitespace > bound`
 - *begin marker*: `await dearmored.ReadBeginAsync(cancellationToken).ConfigureAwait(false);` removed
@@ -294,7 +298,7 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 
 - *secret*: `ZeroMemory(bytes);` removed
 
-**`Ssh/Keys/SshKeyParser.cs`** (14)
+**`Ssh/Keys/SshKeyParser.cs`** (16)
 
 - *cannot happen*: `candidate.IndexOfAny(FieldSeparators) < 0` → `candidate.IndexOfAny(FieldSeparators) <= 0`
 - *two checks*: `i == line.Length ? …` → `false ? …`
@@ -309,3 +313,5 @@ By file, in the order of its code. `a ? …` → `true ? …` is a choice that a
 - *two checks*: `qInv.CompareTo(p) < 0` → `qInv.CompareTo(p) <= 0`
 - *two checks*: `value.SignValue > 0` → `value.SignValue >= 0`
 - *two checks*: `value.CompareTo(modulus) < 0` → `value.CompareTo(modulus) <= 0`
+- *two checks*: `rest.Length < bytes` → `rest.Length <= bytes`
+- *two checks*: `return false;` → `return true;`, where a certificate ends too early

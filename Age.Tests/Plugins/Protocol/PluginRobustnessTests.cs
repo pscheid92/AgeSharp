@@ -60,6 +60,21 @@ public class PluginRobustnessTests
         Assert.Contains("invalid character", ex.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ReadFromABrokenPipe_IsAPluginException()
+    {
+        var recipient = PluginRecipient.Parse(MakePluginRecipient("dead"));
+        var conn = new PluginConnection(new BrokenPipeReader(), new StringWriter());
+
+        var ex = Assert.Throws<AgePluginException>(() => recipient.WrapWithConnection(conn, new byte[16]));
+        Assert.Contains("the pipe broke", ex.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class BrokenPipeReader : TextReader
+    {
+        public override int Read() => throw new IOException("the pipe broke");
+    }
+
     // A plugin that has already died leaves us writing into a closed pipe. Which side notices
     // first is a timing accident — the client sends its whole request before reading a byte — so
     // on a fast exit the write breaks and on a slow one the read does. Both must report the same

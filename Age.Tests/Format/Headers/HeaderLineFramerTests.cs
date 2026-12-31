@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
 using AgeSharp;
 using AgeSharp.Format.Headers;
@@ -202,6 +203,44 @@ public class HeaderLineFramerTests
     }
 
     // Everything a header read leaves behind that later steps depend on.
+    // A line from a plugin may be a file key. The array it was collected in is cleared when it has to
+    // grow, and once the line is taken or refused.
+    [Theory]
+    [InlineData("\n", null)]
+    [InlineData("\r", "CR characters are not allowed")]
+    [InlineData("\u0080", "non-ASCII byte 0x80 in header")]
+    [InlineData("", "unexpected end of stream (no trailing newline)")]
+    public void ALine_IsLeftInNoArray(string end, string? error)
+    {
+        var framer = HeaderLineFramer.ForStanzasAlone();
+        var arrays = new HashSet<byte[]>();
+
+        void Take(byte b)
+        {
+            arrays.Add(Collected(framer));
+            framer.Feed(b);
+            arrays.Add(Collected(framer));
+        }
+
+        for (var i = 0; i < 1000; i++)
+            Take((byte)'k');
+
+        var refused = Record.Exception(() =>
+        {
+            foreach (var c in end)
+                Take((byte)c);
+
+            framer.FinishAtEnd();
+        });
+
+        Assert.Equal(error, refused?.Message);
+        Assert.True(arrays.Count > 1);
+        Assert.All(arrays, array => Assert.DoesNotContain((byte)'k', array));
+    }
+
+    private static byte[] Collected(HeaderLineFramer framer) =>
+        (byte[])typeof(HeaderLineFramer).GetField("_line", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(framer)!;
+
     private static string Describe(Header header, HeaderReader reader)
     {
         var nonce = new byte[16];

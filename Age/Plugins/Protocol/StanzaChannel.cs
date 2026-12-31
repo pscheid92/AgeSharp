@@ -154,7 +154,10 @@ internal sealed class StanzaChannel
 
             // Before it is narrowed to a byte: U+0141 would otherwise pass for an 'A'.
             if (c > 127)
+            {
+                _lines.Forget();
                 throw new AgePluginException($"{_peer} sent a character outside ASCII: U+{c:X4}");
+            }
 
             if (_lines.Feed((byte)c) is { } line)
                 return line;

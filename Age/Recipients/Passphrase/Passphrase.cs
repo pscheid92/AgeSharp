@@ -47,8 +47,11 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     /// </summary>
     private const int ReadableWorkFactor = 22;
 
-    // The largest log2(N) for which N = 1 << workFactor still fits scrypt's parameters here.
+    // The largest maximum that can be set, go-age's.
     private const int LargestWorkFactor = 30;
+
+    // BouncyCastle counts scrypt's memory, N * r blocks with r = 8, in an int: from 28 on it overflows.
+    private const int LargestDerivableWorkFactor = 27;
 
     private readonly byte[] _passphrase;
     private readonly int _workFactor;
@@ -131,7 +134,8 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     /// The highest work factor a file may ask for when decrypting with this passphrase. Default:
     /// 22, as in go-age; at most 30. Raise it only for files known to have been made with more,
     /// since each step doubles the work and the memory. Lower it where strangers send the files: 22
-    /// takes 4 GiB, and 18, which most files are made with, 256 MiB.
+    /// takes 4 GiB, and 18, which most files are made with, 256 MiB. A file that asks for more than 27,
+    /// which takes 128 GiB, is refused whatever the value.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is outside 1 to 30.</exception>
     public int MaxWorkFactor
@@ -200,17 +204,21 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
     /// Unwraps the file key into <paramref name="fileKey"/> from an scrypt stanza: false if there
     /// is none, or it was wrapped under another passphrase.
     /// </summary>
-    /// <exception cref="AgeFormatException">A stanza claims to be scrypt but is malformed, or asks for more than <see cref="MaxWorkFactor"/>.</exception>
+    /// <exception cref="AgeFormatException">A stanza claims to be scrypt but is malformed, asks for more than <see cref="MaxWorkFactor"/>, or is not the only stanza.</exception>
     /// <exception cref="ObjectDisposedException">The passphrase has been disposed.</exception>
-    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
-        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
+    {
+        FileKey.RequireArguments(stanzas, fileKey);
+
+        // The spec asks this of the identity: whoever unwraps with a passphrase, a plugin for
+        // instance, may have nothing but the stanzas.
+        Identities.RequirePassphraseAlone(stanzas);
+        return FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    }
 
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
-        FileKey.RequireBuffer(fileKey);
-
         if (stanza.Type != StanzaType)
             return false;
 
@@ -236,8 +244,9 @@ public sealed class Passphrase : IRecipientWithLabels, IIdentity
         if (!ValidateWorkFactor(wfStr, out var stanzaWorkFactor))
             throw new AgeFormatException($"invalid scrypt work factor: {UntrustedText.Quote(wfStr)}");
 
-        if (stanzaWorkFactor > _maxWorkFactor)
-            throw new AgeFormatException($"scrypt work factor {stanzaWorkFactor} exceeds maximum {_maxWorkFactor}");
+        var maximum = Math.Min(_maxWorkFactor, LargestDerivableWorkFactor);
+        if (stanzaWorkFactor > maximum)
+            throw new AgeFormatException($"scrypt work factor {stanzaWorkFactor} exceeds maximum {maximum}");
 
         if (stanza.Body.Length != WrappedKeySize)
             throw new AgeFormatException($"scrypt stanza body must be {WrappedKeySize} bytes, got {stanza.Body.Length}");

@@ -1024,7 +1024,7 @@ public class PluginTests
 
         var pluginOutput = new StringWriter();
         var mockConn = new PluginConnection(new StringReader(""), pluginOutput);
-        mockConn.WriteStanza("confirm", [], System.Text.Encoding.UTF8.GetBytes("Allow?"));
+        mockConn.WriteStanza("confirm", [Base64Unpadded.Encode("yes-btn"u8)], System.Text.Encoding.UTF8.GetBytes("Allow?"));
         mockConn.WriteStanza("recipient-stanza", ["0", "X25519"], new byte[] { 0x01 });
         mockConn.WriteStanza("done", [], []);
         var pluginResponse = pluginOutput.ToString();
@@ -1205,7 +1205,7 @@ public class PluginTests
 
         var pluginOutput = new StringWriter();
         var mockConn = new PluginConnection(new StringReader(""), pluginOutput);
-        mockConn.WriteStanza("confirm", [], System.Text.Encoding.UTF8.GetBytes("Allow?"));
+        mockConn.WriteStanza("confirm", [Base64Unpadded.Encode("yes-btn"u8)], System.Text.Encoding.UTF8.GetBytes("Allow?"));
         mockConn.WriteStanza("file-key", ["0"], new byte[16]);
         mockConn.WriteStanza("done", [], []);
         var pluginResponse = pluginOutput.ToString();

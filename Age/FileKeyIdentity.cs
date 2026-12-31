@@ -27,14 +27,8 @@ public sealed class FileKeyIdentity : IIdentity
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
     public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanzas);
-
-        var key = _fileKey.Bytes;
-
-        if (fileKey.Length != FileKey.Size)
-            throw new ArgumentException($"the file key buffer must be {FileKey.Size} bytes, got {fileKey.Length}", nameof(fileKey));
-
-        key.CopyTo(fileKey);
+        FileKey.RequireArguments(stanzas, fileKey);
+        _fileKey.CopyTo(fileKey);
         return true;
     }
 

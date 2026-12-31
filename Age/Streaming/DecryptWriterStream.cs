@@ -250,7 +250,8 @@ internal sealed class DecryptWriterStream(Stream destination, Identities identit
         _stage = Stage.Payload;
     }
 
-    // The same checks, in the same order and words, as the reading side's DecryptStream.
+    // The same checks, in the same words, as the reading side's DecryptStream, which tries a whole
+    // chunk both ways. Here one is held until the next byte, or the end, says which it is.
     private void DecryptChunk(bool isFinal)
     {
         var length = isFinal ? _holdLength : StreamEncryption.EncryptedChunkSize;

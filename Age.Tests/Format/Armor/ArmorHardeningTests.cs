@@ -28,6 +28,23 @@ public class ArmorHardeningTests
 
     // H9. Lines end only at LF (with one trailing CR trimmed), so a bare CR inside a body line
     // stays in the line and fails the base64 character check.
+    // A line's bound may be as large as an int, and still be told from too much whitespace.
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(1 << 30)]
+    public void ALineBoundOfAnySize_LeavesTheRestAsItIs(int maxLine)
+    {
+        using var alice = X25519Identity.Generate();
+        var plaintext = "x"u8.ToArray();
+        var options = new AgeDecryptOptions { MaxArmorLineBytes = maxLine };
+        var recipients = new Recipients(alice.Recipient);
+        var armored = recipients.Encrypt(plaintext, new AgeEncryptOptions { Armor = true });
+
+        Assert.Equal(plaintext, new Identities(alice).Decrypt(recipients.Encrypt(plaintext), options));
+        Assert.Equal(plaintext, new Identities(alice).Decrypt([.. "   \n\n"u8, .. armored], options));
+        Assert.Throws<AgeFormatException>(() => new Identities(alice).Decrypt([.. Enumerable.Repeat((byte)' ', 5000), .. "no"u8], options));
+    }
+
     [Fact]
     public void BareCarriageReturnInArmorBody_IsRejected()
     {

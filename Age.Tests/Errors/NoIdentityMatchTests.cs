@@ -111,19 +111,16 @@ public class NoIdentityMatchTests
         Assert.StartsWith("EncryptedSshIdentity (ssh-ed25519 ", ex.Mismatches[1].Description);
     }
 
-    // A short recipient is shown whole; one with no text not at all.
-    [Theory]
-    [InlineData("short", "Named (short)")]
-    [InlineData("", "Named")]
-    [InlineData(null, "Named")]
-    public void ARecipientsText_IsShownOnlyWhereThereIsSome(string? text, string expected)
+    // A recipient that is not AgeSharp's is named by its type: its text may be anything, a secret too.
+    [Fact]
+    public void ACustomRecipientsText_IsNotShown()
     {
         using var alice = X25519Identity.Generate();
         var file = new Recipients(alice.Recipient).Encrypt(Plaintext);
 
-        var ex = Assert.Throws<NoIdentityMatchException>(() => new Identities(new Named(text)).Decrypt(file));
+        var ex = Assert.Throws<NoIdentityMatchException>(() => new Identities(new Named("a secret")).Decrypt(file));
 
-        Assert.Equal(expected, Assert.Single(ex.Mismatches).Description);
+        Assert.Equal("Named (TextRecipient)", Assert.Single(ex.Mismatches).Description);
     }
 
     // The last 8 characters of the key's authorized_keys line: what tells two Ed25519 keys apart.
@@ -133,18 +130,18 @@ public class NoIdentityMatchTests
     private static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", name));
 
-    private sealed class Named(string? text) : IIdentityWithRecipient
+    private sealed class Named(string text) : IIdentityWithRecipient
     {
         public IRecipient Recipient { get; } = new TextRecipient(text);
 
         public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) => false;
     }
 
-    private sealed class TextRecipient(string? text) : IRecipient
+    private sealed class TextRecipient(string text) : IRecipient
     {
         public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) => throw new NotSupportedException();
 
-        public override string? ToString() => text;
+        public override string ToString() => text;
     }
 
     // The description is the type and a public recipient's start: never ToString, which a

@@ -92,17 +92,15 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
     /// </summary>
     /// <exception cref="AgeFormatException">A stanza claims to be ssh-ed25519 but is malformed.</exception>
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
-    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
-        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    }
 
     // The file key is never in an array of ours: it is decrypted on the stack.
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
-        FileKey.RequireBuffer(fileKey);
-
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
         if (stanza.Type != AgeProtocol.SshEd25519StanzaType)
             return false;
 
@@ -125,11 +123,6 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
             throw new AgeFormatException($"ssh-ed25519 ephemeral key must be {KeySize} bytes, got {ephPubBytes.Length}");
 
         if (stanza.Args[0] != _tag)
-            return false;
-
-        // A body that is not a wrapped file key cannot decrypt to one: not for this identity, as
-        // go-age, which does not check its length, concludes when its decryption fails.
-        if (stanza.Body.Length != WrappedKeySize)
             return false;
 
         var ephPub = new X25519PublicKeyParameters(ephPubBytes);
@@ -165,7 +158,9 @@ public sealed class SshEd25519Identity : IIdentityWithRecipient, IDisposable
 
             try
             {
-                if (!CryptoHelper.ChaChaDecrypt(wrapKey, zeroNonce, stanza.Body.Span, candidate))
+                // A body that is not a wrapped file key cannot decrypt to one: not for this identity,
+                // as go-age, which does not check its length, concludes when its decryption fails.
+                if (stanza.Body.Length != WrappedKeySize || !CryptoHelper.ChaChaDecrypt(wrapKey, zeroNonce, stanza.Body.Span, candidate))
                     return false;
 
                 candidate.CopyTo(fileKey);

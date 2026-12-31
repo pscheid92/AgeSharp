@@ -95,7 +95,7 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     /// </remarks>
     public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanzas);
+        FileKey.RequireArguments(stanzas, fileKey);
 
         lock (_lock)
         {
@@ -142,8 +142,6 @@ public sealed class EncryptedSshIdentity : IIdentityWithRecipient, IDisposable
     // Told by the tag, which needs no passphrase.
     private bool IsForThisKey(Stanza stanza)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
-
         if (stanza.Type != _keyType)
             return false;
 

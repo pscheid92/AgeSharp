@@ -2,8 +2,10 @@ using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
+using System.Text;
 using AgeSharp.Crypto.Encodings;
 using AgeSharp.Internal;
+using Org.BouncyCastle.Asn1.X9;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Utilities;
@@ -130,7 +132,7 @@ internal static class SshKeyParser
         {
             return keyType is "ssh-ed25519" or "ssh-rsa"
                 ? ParseKeyData(keyType, wireBytes)
-                : throw new FormatException($"unsupported SSH key type: {UntrustedText.Quote(keyType)}");
+                : throw UnsupportedKeyType(keyType);
         }
         catch (FormatException ex) when (IsWellFormedKeyOfType(wireBytes, keyType))
         {
@@ -138,12 +140,42 @@ internal static class SshKeyParser
         }
     }
 
+    private const string CertificateSuffix = "-cert-v01@openssh.com";
+
+    // How many fields the key data has after its type, for the types x/crypto reads. A security key's
+    // type stands here without its suffix too: that is how a certificate's type starts.
+    private static readonly Dictionary<string, int> KeyFields = new(StringComparer.Ordinal)
+    {
+        ["ssh-ed25519"] = 1,
+        ["ssh-rsa"] = 2,
+        ["ssh-dss"] = 4,
+        ["ecdsa-sha2-nistp256"] = 2,
+        ["ecdsa-sha2-nistp384"] = 2,
+        ["ecdsa-sha2-nistp521"] = 2,
+        ["sk-ssh-ed25519@openssh.com"] = 2,
+        ["sk-ssh-ed25519"] = 2,
+        ["sk-ecdsa-sha2-nistp256@openssh.com"] = 3,
+        ["sk-ecdsa-sha2-nistp256"] = 3,
+    };
+
+    // A certificate's by the key it is for. False for a type x/crypto does not read.
+    private static bool TryGetKeyFields(string keyType, out int count) =>
+        KeyFields.TryGetValue(keyType.Replace(CertificateSuffix, "", StringComparison.Ordinal), out count);
+
+    // The type is named only if it is one: what stands in its place may be a secret, a key whose
+    // name is misspelt or a line of a private key file.
+    private static FormatException UnsupportedKeyType(string keyType) =>
+        TryGetKeyFields(keyType, out _) ? new FormatException($"unsupported SSH key type: \"{keyType}\"") : UnsupportedKeyType();
+
     // Whether x/crypto reads the key data as a key of the type the line names. For ECDSA keys
-    // BouncyCastle answers. x/crypto reads some more types (security keys), which count as malformed.
+    // BouncyCastle answers.
     private static bool IsWellFormedKeyOfType(byte[] wireBytes, string keyType)
     {
-        if (KeyTypeOfWireBytesOrNull(wireBytes) != keyType)
+        if (KeyTypeOfWireBytesOrNull(wireBytes) != keyType || !TryGetKeyFields(keyType, out var keyFields))
             return false;
+
+        if (keyType.EndsWith(CertificateSuffix, StringComparison.Ordinal))
+            return IsCertificate(wireBytes, keyFields);
 
         try
         {
@@ -156,7 +188,14 @@ internal static class SshKeyParser
                 case "ssh-rsa":
                     ReadRsaNumbers(wireBytes);
                     return true;
+                case "sk-ssh-ed25519@openssh.com":
+                    return IsEd25519SecurityKey(wireBytes);
+                case "sk-ecdsa-sha2-nistp256@openssh.com":
+                    return IsEcdsaSecurityKey(wireBytes);
                 default:
+                    if (!NamesItsCurve(wireBytes, keyType))
+                        return false;
+
                     OpenSshPublicKeyUtilities.ParsePublicKey(wireBytes);
                     return true;
             }
@@ -167,9 +206,38 @@ internal static class SshKeyParser
         }
     }
 
+    // BouncyCastle does not compare the two, as x/crypto does (parseECDSA).
+    private static bool NamesItsCurve(ReadOnlySpan<byte> wireBytes, string keyType) =>
+        TryReadString(ref wireBytes, out _) && TryReadString(ref wireBytes, out var curve)
+        && keyType == $"ecdsa-sha2-{Encoding.ASCII.GetString(curve)}";
+
     // By x/crypto's rules (parseED25519), which do not ask that the bytes are a point on the curve.
     private static bool IsEd25519Key(ReadOnlySpan<byte> wireBytes) =>
         TryReadString(ref wireBytes, out _) && TryReadString(ref wireBytes, out var key) && key.Length == 32 && wireBytes.IsEmpty;
+
+    // By x/crypto's rules (parseSKEd25519): the key, and the application it is for.
+    private static bool IsEd25519SecurityKey(ReadOnlySpan<byte> wireBytes) =>
+        TryReadString(ref wireBytes, out _) && TryReadString(ref wireBytes, out var key) && key.Length == 32
+        && TryReadString(ref wireBytes, out _) && wireBytes.IsEmpty;
+
+    // By x/crypto's rules (parseSKECDSA): the curve, an uncompressed point on it, and the application.
+    private static bool IsEcdsaSecurityKey(ReadOnlySpan<byte> wireBytes) =>
+        TryReadString(ref wireBytes, out _)
+        && TryReadString(ref wireBytes, out var curve) && curve.SequenceEqual("nistp256"u8)
+        && TryReadString(ref wireBytes, out var point) && point.Length == 65 && point[0] == 4
+        && ECNamedCurveTable.GetByName("P-256").Curve.DecodePoint(point.ToArray()).IsValid()
+        && TryReadString(ref wireBytes, out _) && wireBytes.IsEmpty;
+
+    // By the layout x/crypto reads (parseCert, genericCertData). It also looks into the fields, at
+    // the key, the options and the signature. Where one of those is malformed, go-age reads a key on a
+    // later line, and AgeSharp refuses the text.
+    private static bool IsCertificate(ReadOnlySpan<byte> wireBytes, int keyFields) =>
+        TrySkipStrings(ref wireBytes, 2 + keyFields) // its type, a nonce, the key
+        && TrySkip(ref wireBytes, sizeof(ulong) + sizeof(uint)) // its serial number and its kind
+        && TrySkipStrings(ref wireBytes, 2) // its name and whom it is for
+        && TrySkip(ref wireBytes, 2 * sizeof(ulong)) // from when and until when it is valid
+        && TrySkipStrings(ref wireBytes, 5) // options, extensions, reserved, who signed it, the signature
+        && wireBytes.IsEmpty;
 
     // By x/crypto's rules (parseDSA), for the one size of DSA key SSH has. BouncyCastle reads any
     // size and raises y to the power of q: ten seconds for a line of 5 kB, and more for a longer one.
@@ -520,6 +588,23 @@ internal static class SshKeyParser
     {
         value = !TryReadString(ref rest, out var bytes) ? null : bytes.IsEmpty ? BigInteger.Zero : new BigInteger(bytes.ToArray());
         return value is not null;
+    }
+
+    private static bool TrySkipStrings(ref ReadOnlySpan<byte> rest, int count)
+    {
+        while (count > 0 && TryReadString(ref rest, out _))
+            count--;
+
+        return count == 0;
+    }
+
+    private static bool TrySkip(ref ReadOnlySpan<byte> rest, int bytes)
+    {
+        if (rest.Length < bytes)
+            return false;
+
+        rest = rest[bytes..];
+        return true;
     }
 
     private static bool TryReadString(ref ReadOnlySpan<byte> rest, out ReadOnlySpan<byte> value)
