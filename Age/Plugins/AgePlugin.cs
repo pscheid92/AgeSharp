@@ -206,8 +206,8 @@ public sealed class AgePlugin
                         supportsLabels = true;
                         break;
                     case "wrap-file-key":
+                        fileKeys.Add(body); // first, so that it is cleared if it is refused
                         ExpectBody(type, args, body, 0);
-                        fileKeys.Add(body);
                         break;
                 }
             }
@@ -355,7 +355,7 @@ public sealed class AgePlugin
     }
 
     private static bool SameLabels(IEnumerable<string> a, IEnumerable<string> b) =>
-        a.ToHashSet(StringComparer.Ordinal).SetEquals(b);
+        a.Order(StringComparer.Ordinal).SequenceEqual(b.Order(StringComparer.Ordinal), StringComparer.Ordinal);
 
     private static string Quoted(IEnumerable<string> labels) =>
         $"[{string.Join(", ", labels.Select(l => $"\"{l}\""))}]";

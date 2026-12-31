@@ -49,10 +49,7 @@ internal static class IdentityMismatches
         try
         {
             if (identity is IIdentityWithRecipient { Recipient: { } recipient })
-            {
-                var text = recipient.ToString() ?? "";
-                return text.Length == 0 ? name : $"{name} ({KeyText.Shortened(text)})";
-            }
+                return $"{name} ({KeyText.Describe(recipient)})";
         }
         catch (Exception)
         {

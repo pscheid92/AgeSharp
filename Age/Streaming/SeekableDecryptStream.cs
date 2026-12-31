@@ -32,12 +32,12 @@ internal sealed class SeekableDecryptStream : Stream
     private long _position;
     private long _length;
 
-    private SeekableDecryptStream(PayloadKey payloadKey, Stream ciphertext, long payloadStart)
+    private SeekableDecryptStream(PayloadKey payloadKey, Stream ciphertext, long payloadStart, long length)
     {
         _payloadKey = payloadKey;
         _ciphertext = ciphertext;
         _payloadStart = payloadStart;
-        _payloadLength = ciphertext.Length - payloadStart;
+        _payloadLength = length - payloadStart;
         _chunks = Math.Max(1, (_payloadLength + StreamEncryption.EncryptedChunkSize - 1) / StreamEncryption.EncryptedChunkSize);
     }
 
@@ -45,7 +45,7 @@ internal sealed class SeekableDecryptStream : Stream
     /// <exception cref="AgeAuthenticationException">The payload is empty, truncated, or its final chunk fails authentication.</exception>
     public static SeekableDecryptStream Open(PayloadKey payloadKey, Stream ciphertext)
     {
-        var stream = new SeekableDecryptStream(payloadKey, ciphertext, ciphertext.Position);
+        var stream = Over(payloadKey, ciphertext);
 
         try
         {
@@ -64,7 +64,7 @@ internal sealed class SeekableDecryptStream : Stream
     /// <summary>The asynchronous <see cref="Open"/>.</summary>
     public static async ValueTask<SeekableDecryptStream> OpenAsync(PayloadKey payloadKey, Stream ciphertext, CancellationToken cancellationToken)
     {
-        var stream = new SeekableDecryptStream(payloadKey, ciphertext, ciphertext.Position);
+        var stream = Over(payloadKey, ciphertext);
 
         try
         {
@@ -80,10 +80,24 @@ internal sealed class SeekableDecryptStream : Stream
         }
     }
 
+    // Asked before there is a stream that owns the key, so it is cleared here if the answer is an exception.
+    private static SeekableDecryptStream Over(PayloadKey payloadKey, Stream ciphertext)
+    {
+        try
+        {
+            return new SeekableDecryptStream(payloadKey, ciphertext, ciphertext.Position, ciphertext.Length);
+        }
+        catch
+        {
+            payloadKey.Dispose();
+            throw;
+        }
+    }
+
     // The same checks, in the same words, as reading in order makes.
     private void CheckLayout()
     {
-        if (_payloadLength == 0)
+        if (_payloadLength <= 0) // less than none in a stream that has shrunk
             throw StreamEncryption.EmptyPayload();
 
         if (ChunkLength(_chunks - 1) < StreamEncryption.TagSize)
@@ -133,8 +147,11 @@ internal sealed class SeekableDecryptStream : Stream
         return _position = position;
     }
 
-    public override int Read(byte[] buffer, int offset, int count) =>
-        Read(buffer.AsSpan(offset, count));
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return Read(buffer.AsSpan(offset, count));
+    }
 
     public override int Read(Span<byte> buffer)
     {
@@ -165,12 +182,16 @@ internal sealed class SeekableDecryptStream : Stream
         }
     }
 
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         using var reading = _buffers.BeginRead(this);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var start = _position;
 

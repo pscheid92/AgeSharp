@@ -82,6 +82,7 @@ public class RecipientIdentityContractTests
     [InlineData(new[] { "postquantum" }, new[] { "postquantum", "hardware" })]
     [InlineData(new[] { "postquantum" }, new string[0])]
     [InlineData(new[] { "postquantum" }, new[] { "PostQuantum" })]
+    [InlineData(new[] { "postquantum" }, new[] { "postquantum", "postquantum" })] // as in go-age; the spec forbids it
     public void RecipientsWithDifferentLabels_AreRefused(string[] labels, string[] others)
     {
         using var identity = X25519Identity.Generate();
@@ -100,6 +101,21 @@ public class RecipientIdentityContractTests
         using var postQuantum = MlKem768X25519Identity.Generate();
 
         Assert.Throws<AgeException>(() => Encrypt(classical.Recipient, postQuantum.Recipient));
+    }
+
+    [Fact]
+    public void ARecipientThatGivesANullStanza_IsNamed()
+    {
+        using var alice = X25519Identity.Generate();
+
+        foreach (var others in new IRecipient[][] { [], [alice.Recipient] })
+        {
+            var ex = Assert.Throws<AgeException>(() => Encrypt([.. others, new NullStanzaRecipient([null!])]));
+            Assert.Equal("recipient NullStanzaRecipient produced a null stanza", ex.Message);
+
+            ex = Assert.Throws<AgeException>(() => Encrypt([.. others, new NullStanzaRecipient([new Stanza("test", [], [1]), null!])]));
+            Assert.Equal("recipient NullStanzaRecipient produced a null stanza", ex.Message);
+        }
     }
 
     // --- Identities ---------------------------------------------------------------------------
@@ -166,6 +182,9 @@ public class RecipientIdentityContractTests
     [InlineData("ML-KEM-768-X25519")]
     [InlineData("SSH Ed25519")]
     [InlineData("SSH RSA")]
+    [InlineData("a file key")]
+    [InlineData("a plugin")]
+    [InlineData("a protected identity file")]
     public void AnIdentity_RefusesABufferThatIsNotAFileKeysSize(string kind)
     {
         using var identity = Identity(kind);
@@ -175,8 +194,13 @@ public class RecipientIdentityContractTests
         Assert.StartsWith("the file key buffer must be 16 bytes, got 15", ex.Message, StringComparison.Ordinal);
     }
 
+    // For a plugin and a protected file: before the plugin is started, or the passphrase asked for.
+    // There is no such plugin here, and the passphrase's source fails.
     [Theory]
     [InlineData("a passphrase")]
+    [InlineData("a file key")]
+    [InlineData("a plugin")]
+    [InlineData("a protected identity file")]
     [MemberData(nameof(IdentitiesWithRecipients))]
     public void EveryIdentity_RefusesANullStanza(string kind)
     {
@@ -184,6 +208,21 @@ public class RecipientIdentityContractTests
 
         Assert.Throws<ArgumentNullException>("stanzas", () => identity.TryUnwrap(null!, new byte[FileKeySize]));
         Assert.Throws<ArgumentNullException>("stanza", () => identity.TryUnwrap([null!], new byte[FileKeySize]));
+    }
+
+    [Theory]
+    [InlineData("X25519")]
+    [InlineData("ML-KEM-768-X25519")]
+    [InlineData("SSH Ed25519")]
+    [InlineData("SSH RSA")]
+    [InlineData("protected SSH")]
+    [InlineData("a file key")]
+    public void ADisposedIdentity_SaysSo_WithNoStanzaToTry(string kind)
+    {
+        var identity = Identity(kind);
+        identity.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => identity.TryUnwrap([], new byte[FileKeySize]));
     }
 
     // An SSH stanza is only tried by the key its tag names; this gives another key's stanza ours.
@@ -249,6 +288,10 @@ public class RecipientIdentityContractTests
         "SSH Ed25519" => SshIdentity.Parse(SshKey("ed25519_plain")),
         "SSH RSA" => SshIdentity.Parse(SshKey("rsa_plain")),
         "protected SSH" => SshIdentity.Parse(SshKey("ed25519_aes256gcm"), () => "hunter2".ToCharArray()),
+        "a file key" => new FileKeyIdentity(FileKey.From(new byte[FileKeySize])),
+        "a plugin" => PluginIdentity.Parse(new AgePlugin("nosuchplugin").EncodeIdentity([1, 2, 3])),
+        "a protected identity file" => new EncryptedIdentityFile(
+            new Recipients(new Passphrase("pw", 1)).Encrypt("AGE-SECRET-KEY-1"u8), () => throw new InvalidOperationException("asked for the passphrase")),
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
@@ -288,6 +331,11 @@ public class RecipientIdentityContractTests
     private sealed class NullRecipient : IRecipient
     {
         public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) => null!;
+    }
+
+    private sealed class NullStanzaRecipient(Stanza[] stanzas) : IRecipient
+    {
+        public IReadOnlyList<Stanza> Wrap(ReadOnlySpan<byte> fileKey) => stanzas;
     }
 
     private sealed class DefaultLabelledRecipient : IRecipientWithLabels

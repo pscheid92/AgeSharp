@@ -505,7 +505,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
             throw new AgeException($"too many recipients: {_members.Length}, and a header holds at most {AgeLimits.MaxRecipientStanzas} recipient stanzas");
 
         var header = new Header();
-        HashSet<string>? firstLabels = null;
+        string[]? firstLabels = null;
 
         foreach (var recipient in _members)
         {
@@ -519,15 +519,18 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
             if (stanzas is null || stanzas.Count == 0)
                 throw new AgeException($"recipient {recipient.GetType().Name} produced no stanzas");
 
+            if (stanzas.Any(stanza => stanza is null))
+                throw new AgeException($"recipient {recipient.GetType().Name} produced a null stanza");
+
             // age-plugin.md:227: every stanza wrapping one file key must carry exactly the same
-            // label set. Agreeing with the first recipient's set implies agreeing pairwise. The
-            // comparison is ordinal whatever set type the recipient handed over.
-            var labelSet = new HashSet<string>(labels ?? [], StringComparer.Ordinal);
+            // label set. Agreeing with the first recipient's set implies agreeing pairwise. Compared
+            // in order, as go-age compares them, so a label given twice is not the same as given once.
+            string[] sortedLabels = [.. (labels ?? []).Order(StringComparer.Ordinal)];
 
             if (firstLabels is null)
-                firstLabels = labelSet;
-            else if (!firstLabels.SetEquals(labelSet))
-                throw new AgeException(IncompatibleLabels(_members[0], firstLabels, recipient, labelSet));
+                firstLabels = sortedLabels;
+            else if (!firstLabels.SequenceEqual(sortedLabels, StringComparer.Ordinal))
+                throw new AgeException(IncompatibleLabels(_members[0], firstLabels, recipient, sortedLabels));
 
             header.Stanzas.AddRange(stanzas);
 
@@ -549,7 +552,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
     /// security is what was lost. "Different security labels" is accurate but leaves the user to
     /// work out the cost.
     /// </summary>
-    private static string IncompatibleLabels(IRecipient a, HashSet<string> labelsOfA, IRecipient b, HashSet<string> labelsOfB)
+    private static string IncompatibleLabels(IRecipient a, string[] labelsOfA, IRecipient b, string[] labelsOfB)
     {
         const string postQuantum = "postquantum";
 
@@ -564,7 +567,7 @@ public sealed class Recipients : IReadOnlyList<IRecipient>
         return "cannot mix recipients with different security labels: "
              + $"{KeyText.Describe(a)} ({Listed(labelsOfA)}) and {KeyText.Describe(b)} ({Listed(labelsOfB)})";
 
-        static string Listed(HashSet<string> labels) =>
-            labels.Count == 0 ? "none" : string.Join(", ", labels.Order(StringComparer.Ordinal).Select(l => $"\"{l}\""));
+        static string Listed(string[] labels) =>
+            labels.Length == 0 ? "none" : string.Join(", ", labels.Select(l => $"\"{l}\""));
     }
 }

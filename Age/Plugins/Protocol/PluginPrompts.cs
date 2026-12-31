@@ -54,6 +54,11 @@ internal static class PluginPrompts
     {
         switch (type)
         {
+            // (confirm, Base64(YES_STRING) [Base64(NO_STRING)]; MESSAGE) — the yes label is mandatory, so
+            // a missing one is a malformed command, not a label to invent. Looked at first, as in go-age.
+            case "confirm" when args.Length is not (1 or 2):
+                throw new AgePluginException("malformed confirm stanza: unexpected number of arguments");
+
             // The spec answers interactive requests with fail when the client has no UI.
             case "msg" or "request-secret" or "request-public" or "confirm" when plugins is null:
                 conn.WriteStanza("fail", [], []);
@@ -130,11 +135,6 @@ internal static class PluginPrompts
 
     private static void Confirm(PluginConnection conn, IPluginCallbacks plugins, string plugin, string[] args, byte[] body)
     {
-        // (confirm, Base64(YES_STRING) [Base64(NO_STRING)]; MESSAGE) — the yes label is
-        // mandatory, so a missing one is a malformed command, not a label to invent.
-        if (args.Length is not (1 or 2))
-            throw new AgePluginException("malformed confirm stanza: unexpected number of arguments");
-
         var message = Encoding.UTF8.GetString(body);
         var yes = DecodeOptionLabel(args[0]);
         var no = args.Length > 1 ? DecodeOptionLabel(args[1]) : null;

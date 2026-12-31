@@ -105,12 +105,76 @@ public class GoAgeParsingTests
     private const string EcdsaPublicKey =
         "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBAGNCr3jcNBqBbqdjMZgY4Cq2h3U57ZctLMjBMtLLPm9QcS0DeOlIQr3ENe1eaRbRPs1SKa1gNejlHyAla5fRIQ= test";
 
+    // ssh-keygen -s ca -I id -n me user.pub
+    private const string Certificate =
+        "AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAILa5cTnflk5tNMWw8iVMwDuWDkpJETuxGWKPbJFV0fNiAAAAIM9UGP0LfP9Zt0hpaD1nZX0vEGP1COK3UjmBUxVyHjjdAAAAAAAAAAAAAAABAAAAAmlkAAAABgAAAAJtZQAAAAAAAAAA//////////8AAAAAAAAAggAAABVwZXJtaXQtWDExLWZvcndhcmRpbmcAAAAAAAAAF3Blcm1pdC1hZ2VudC1mb3J3YXJkaW5nAAAAAAAAABZwZXJtaXQtcG9ydC1mb3J3YXJkaW5nAAAAAAAAAApwZXJtaXQtcHR5AAAAAAAAAA5wZXJtaXQtdXNlci1yYwAAAAAAAAAAAAAAMwAAAAtzc2gtZWQyNTUxOQAAACCOPchr+6TMkKii+UZD3gC6LaYWf8oWXJz2cqdRA+kZFwAAAFMAAAALc3NoLWVkMjU1MTkAAABAOOqRhBdDAqLO7gupZTpEl4/IGXh0f6qJ0LfPM8DZnPnHlwoxR7qXuSfsTsHwcUDMnQu6ntJtD+WBkRnx+oB1Bg==";
+
+    // Keys x/crypto reads and age does not work with: whole, which go-age refuses for their type, and
+    // with something wrong, which makes them no key, so that go-age reads the next line.
+    private static IEnumerable<(string Name, string Line)> CertificatesAndSecurityKeys()
+    {
+        const string certificate = "ssh-ed25519-cert-v01@openssh.com", ed25519 = "sk-ssh-ed25519@openssh.com", ecdsa = "sk-ecdsa-sha2-nistp256@openssh.com";
+        var point = Convert.FromBase64String(EcdsaPublicKey.Split(' ')[1])[^65..];
+
+        (string Type, byte[] Key)[] keys =
+        [
+            (certificate, Convert.FromBase64String(Certificate)),
+            (ed25519, [.. Field(Encoding.ASCII.GetBytes(ed25519)), .. Field(new byte[32]), .. Field("ssh:"u8.ToArray())]),
+            (ecdsa, [.. Field(Encoding.ASCII.GetBytes(ecdsa)), .. Field("nistp256"u8.ToArray()), .. Field(point), .. Field("ssh:"u8.ToArray())]),
+            CertificateFor("sk-ssh-ed25519", [.. Field(new byte[32]), .. Field("ssh:"u8.ToArray())]),
+            CertificateFor("sk-ecdsa-sha2-nistp256", [.. Field("nistp256"u8.ToArray()), .. Field(point), .. Field("ssh:"u8.ToArray())]),
+            Ecdsa("nistp384", ECCurve.NamedCurves.nistP384),
+            Ecdsa("nistp521", ECCurve.NamedCurves.nistP521),
+        ];
+
+        foreach (var (type, key) in keys)
+        {
+            yield return (type, $"{type} {Convert.ToBase64String(key)}");
+            yield return ($"{type} after options", $"no-pty {type} {Convert.ToBase64String(key)}");
+            yield return ($"{type}, truncated", $"{type} {Convert.ToBase64String(key[..^3])}");
+            yield return ($"{type}, with a byte after it", $"{type} {Convert.ToBase64String([.. key, 0])}");
+            yield return ($"{type}, its type only", $"{type} {Convert.ToBase64String(Field(Encoding.ASCII.GetBytes(type)))}");
+            yield return ($"{type} over ssh-ed25519 key data", $"{type} AAAAC3NzaC1lZDI1NTE5AAAAIGJQGjgPbMDwrhAEaWNKLdSIHAxiKJDtMCmLj7Zeg844");
+        }
+
+        // Its type and its length, 36 bytes; a nonce and a key of 36 each; and then half of its serial number.
+        yield return ("certificate cut off in its serial number", $"{certificate} {Convert.ToBase64String(keys[0].Key[..(3 * 36 + 4)])}");
+        yield return ("sk-ssh-ed25519 key of 31 bytes", $"{ed25519} {Convert.ToBase64String([.. Field(Encoding.ASCII.GetBytes(ed25519)), .. Field(new byte[31]), .. Field("ssh:"u8.ToArray())])}");
+        yield return ("sk-ecdsa key that is no point", $"{ecdsa} {Convert.ToBase64String([.. Field(Encoding.ASCII.GetBytes(ecdsa)), .. Field("nistp256"u8.ToArray()), .. Field([4, .. new byte[64]]), .. Field("ssh:"u8.ToArray())])}");
+        yield return ("sk-ecdsa key on another curve", $"{ecdsa} {Convert.ToBase64String([.. Field(Encoding.ASCII.GetBytes(ecdsa)), .. Field("nistp384"u8.ToArray()), .. Field(point), .. Field("ssh:"u8.ToArray())])}");
+    }
+
+    // The certificate above, its key replaced: the type, the nonce and the key take 36 bytes each.
+    private static (string Type, byte[] Key) CertificateFor(string keyType, byte[] keyFields)
+    {
+        var type = $"{keyType}-cert-v01@openssh.com";
+        var certificate = Convert.FromBase64String(Certificate);
+        return (type, [.. Field(Encoding.ASCII.GetBytes(type)), .. certificate[36..72], .. keyFields, .. certificate[108..]]);
+    }
+
+    private static (string Type, byte[] Key) Ecdsa(string name, ECCurve curve)
+    {
+        using var key = ECDsa.Create(curve);
+        var point = key.ExportParameters(false).Q;
+        return ($"ecdsa-sha2-{name}", [.. Field(Encoding.ASCII.GetBytes($"ecdsa-sha2-{name}")), .. Field(Encoding.ASCII.GetBytes(name)), .. Field([4, .. point.X!, .. point.Y!])]);
+    }
+
+    // An ECDSA key whose data names another curve than its type.
+    private static string EcdsaKeyNaming(string curve)
+    {
+        var key = Convert.FromBase64String(EcdsaPublicKey.Split(' ')[1]);
+        return $"ecdsa-sha2-nistp256 {Convert.ToBase64String([.. key[..(4 + 19)], .. Field(Encoding.ASCII.GetBytes(curve)), .. key[(4 + 19 + 4 + 8)..]])}";
+    }
+
     /// <summary>Inputs that mix keys, for the rules about which line is read.</summary>
     private static IEnumerable<(string Name, string Input)> Mixed()
     {
         var keys = Keys();
         yield return ("ecdsa key", EcdsaPublicKey);
         yield return ("ecdsa key, then ssh-ed25519 key", $"{EcdsaPublicKey}\n{keys["ssh-ed25519-public"]}");
+        yield return ("ecdsa key naming no curve, then ssh-ed25519 key", $"{EcdsaKeyNaming("nIstp256")}\n{keys["ssh-ed25519-public"]}");
+        yield return ("ecdsa key naming another curve, then ssh-ed25519 key", $"{EcdsaKeyNaming("nistp384")}\n{keys["ssh-ed25519-public"]}");
+        yield return ("ecdsa key naming its curve, then ssh-ed25519 key", $"{EcdsaKeyNaming("nistp256")}\n{keys["ssh-ed25519-public"]}");
         yield return ("age identity line, then ssh-ed25519 key", $"{X25519Identity} x\n{keys["ssh-ed25519-public"]}");
         yield return ("broken ssh-ed25519 key with an age-plugin comment", "ssh-ed25519 AAAAbroken me@age-plugin-host");
         yield return ("unmatched quote in options", $"command=\"x {keys["ssh-ed25519-public"]}");
@@ -146,7 +210,7 @@ public class GoAgeParsingTests
             ("ssh-ed25519 key with a byte after it", $"ssh-ed25519 {Convert.ToBase64String([.. ed25519Wire, 0])}"),
         ];
 
-        foreach (var (name, line) in refused.Concat(DsaKeys()))
+        foreach (var (name, line) in refused.Concat(DsaKeys()).Concat(CertificatesAndSecurityKeys()))
         {
             yield return (name, line);
             yield return ($"{name}, then ssh-ed25519 key", $"{line}\n{good}");

@@ -12,9 +12,7 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         Done
     }
 
-    // One encrypted chunk plus one look-ahead byte, which tells a full final chunk from a full
-    // non-final one.
-    private const int CiphertextBufferSize = StreamEncryption.EncryptedChunkSize + 1;
+    private const int CiphertextBufferSize = StreamEncryption.EncryptedChunkSize;
     private const int PlaintextBufferSize = StreamEncryption.ChunkSize;
 
     private State _state = State.Chunks;
@@ -25,9 +23,8 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     private int _plaintextLength;
     private int _plaintextOffset;
     private long _counter;
-    private bool _hasSavedByte;
 
-    public override bool CanRead => true;
+    public override bool CanRead => !_buffers.IsDisposed;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
     public override long Length => throw CannotSeek();
@@ -39,65 +36,52 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
     }
 
     public override int Read(byte[] buffer, int offset, int count)
-        => Read(buffer.AsSpan(offset, count));
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return Read(buffer.AsSpan(offset, count));
+    }
 
+    // A chunk at most, as go-age reads: the next one may be long in coming.
     public override int Read(Span<byte> buffer)
     {
         using var reading = _buffers.BeginRead(this);
         ThrowIfFailed();
 
-        var totalRead = 0;
-
-        while (totalRead < buffer.Length)
-        {
-            if (_plaintextOffset < _plaintextLength)
-            {
-                var available = _plaintextLength - _plaintextOffset;
-                var toCopy = Math.Min(available, buffer.Length - totalRead);
-                _buffers.Plaintext.AsSpan(_plaintextOffset, toCopy).CopyTo(buffer[totalRead..]);
-                _plaintextOffset += toCopy;
-                totalRead += toCopy;
-                continue;
-            }
-
-            if (_state == State.Done)
-                return totalRead;
-
+        if (NeedsAChunk(buffer.Length))
             NextChunk();
-        }
 
-        return totalRead;
+        return Serve(buffer);
     }
 
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
     // The same steps as Read, with the ciphertext read awaited: the only I/O this stream does.
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         using var reading = _buffers.BeginRead(this);
         ThrowIfFailed();
+        cancellationToken.ThrowIfCancellationRequested(); // before anything is read, so the stream can be read on
 
-        var totalRead = 0;
-
-        while (totalRead < buffer.Length)
-        {
-            if (_plaintextOffset < _plaintextLength)
-            {
-                var toCopy = Math.Min(_plaintextLength - _plaintextOffset, buffer.Length - totalRead);
-                _buffers.Plaintext.AsSpan(_plaintextOffset, toCopy).CopyTo(buffer.Span[totalRead..]);
-                _plaintextOffset += toCopy;
-                totalRead += toCopy;
-                continue;
-            }
-
-            if (_state == State.Done)
-                return totalRead;
-
+        if (NeedsAChunk(buffer.Length))
             await NextChunkAsync(cancellationToken).ConfigureAwait(false);
-        }
 
-        return totalRead;
+        return Serve(buffer.Span);
+    }
+
+    // Only the last chunk can be empty, so one is always enough.
+    private bool NeedsAChunk(int wanted) =>
+        wanted > 0 && _plaintextOffset == _plaintextLength && _state != State.Done;
+
+    private int Serve(Span<byte> buffer)
+    {
+        var count = Math.Min(_plaintextLength - _plaintextOffset, buffer.Length);
+        _buffers.Plaintext.AsSpan(_plaintextOffset, count).CopyTo(buffer);
+        _plaintextOffset += count;
+        return count;
     }
 
     /// <summary>
@@ -167,7 +151,10 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         try
         {
             _buffers.ThrowIfDisposed(this); // while a copy wrote the previous chunk
-            DecryptChunk(ReadFromCiphertext());
+            var length = ciphertext.ReadAtLeast(_buffers.Ciphertext.AsSpan(0, CiphertextBufferSize), CiphertextBufferSize, throwOnEndOfStream: false);
+
+            if (DecryptChunk(length))
+                RequireEnd(ciphertext.Read(_buffers.Ciphertext.AsSpan(0, 1)));
         }
         catch (Exception ex)
         {
@@ -181,7 +168,12 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         try
         {
             _buffers.ThrowIfDisposed(this); // while a copy wrote the previous chunk
-            DecryptChunk(await ReadFromCiphertextAsync(cancellationToken).ConfigureAwait(false));
+            var length = await ciphertext.ReadAtLeastAsync(
+                _buffers.Ciphertext.AsMemory(0, CiphertextBufferSize), CiphertextBufferSize,
+                throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+
+            if (DecryptChunk(length))
+                RequireEnd(await ciphertext.ReadAsync(_buffers.Ciphertext.AsMemory(0, 1), cancellationToken).ConfigureAwait(false));
         }
         catch (Exception ex)
         {
@@ -191,82 +183,60 @@ internal sealed class DecryptStream(PayloadKey payloadKey, Stream ciphertext, bo
         }
     }
 
-    /// <summary>Decrypts the <paramref name="bytesRead"/> bytes the last ciphertext read left in the buffer.</summary>
-    private void DecryptChunk(int bytesRead)
+    /// <summary>
+    /// Decrypts the <paramref name="length"/> bytes just read. Fewer than a whole chunk are the last,
+    /// since the input has ended. A whole one can be either: as go-age does, it is tried as one that
+    /// others follow and then as the last, so that it need not wait for what comes after it.
+    /// </summary>
+    /// <returns>Whether the input must still be seen to end, as after a last chunk that is whole.</returns>
+    private bool DecryptChunk(int length)
     {
         _buffers.ThrowIfDisposed(this); // while the chunk was read
 
-        var prevPlaintextLength = _plaintextLength;
+        // After a chunk that was not marked as the last, although it was.
+        if (length == 0)
+            throw _counter == 0 ? StreamEncryption.EmptyPayload() : StreamEncryption.NotAuthentic(_counter - 1, isFinal: true);
 
-        // Only the first read can come back empty: after a chunk that is not the last, the byte
-        // held back from it starts the next read. Were one ever to, the tag check below refuses it.
-        if (bytesRead == 0 && _counter == 0)
-            throw StreamEncryption.EmptyPayload();
-
-        var isFinal = bytesRead <= StreamEncryption.EncryptedChunkSize;
-        var chunkLen = Math.Min(bytesRead, StreamEncryption.EncryptedChunkSize);
-
-        if (chunkLen < StreamEncryption.TagSize)
+        if (length < StreamEncryption.TagSize)
             throw new AgeAuthenticationException("chunk too small for authentication tag");
 
-        // Save the look-ahead byte before decryption (it sits just past the chunk in the buffer)
-        byte savedByte = 0;
-        if (!isFinal)
-            savedByte = _buffers.Ciphertext[StreamEncryption.EncryptedChunkSize];
+        var whole = length == StreamEncryption.EncryptedChunkSize;
+        var chunk = _buffers.Ciphertext.AsSpan(0, length);
+        var isFinal = !whole || !StreamEncryption.TryDecryptChunk(_cipher, _counter, isFinal: false, chunk, _buffers.Plaintext);
 
-        StreamEncryption.DecryptChunk(
-            _cipher, _counter, isFinal,
-            _buffers.Ciphertext.AsSpan(0, chunkLen),
-            _buffers.Plaintext);
-        _plaintextLength = chunkLen - StreamEncryption.TagSize;
+        if (isFinal && !StreamEncryption.TryDecryptChunk(_cipher, _counter, isFinal: true, chunk, _buffers.Plaintext))
+            throw StreamEncryption.NotAuthentic(_counter, isFinal: !whole);
+
+        var previousLength = _plaintextLength;
+        _plaintextLength = length - StreamEncryption.TagSize;
         _plaintextOffset = 0;
 
         // If the new chunk is smaller than the previous one, zero the residual
         // tail so stale plaintext from the prior chunk doesn't linger.
-        if (prevPlaintextLength > _plaintextLength)
+        if (previousLength > _plaintextLength)
             CryptographicOperations.ZeroMemory(
-                _buffers.Plaintext.AsSpan(_plaintextLength, prevPlaintextLength - _plaintextLength));
-
-        if (!isFinal)
-        {
-            _buffers.Ciphertext[0] = savedByte;
-            _hasSavedByte = true;
-        }
+                _buffers.Plaintext.AsSpan(_plaintextLength, previousLength - _plaintextLength));
 
         _counter++;
 
         if (!isFinal)
-            return;
+            return false;
 
         // The final chunk can be empty ONLY if it's the first (and only) chunk
         if (_plaintextLength == 0 && _counter > 1)
             throw new AgeAuthenticationException("final STREAM chunk is empty but there were preceding chunks");
 
         _state = State.Done;
+        return whole;
     }
 
-    private int ReadFromCiphertext()
+    // Before anything of the last chunk is handed out: one marked as the last, although it was not.
+    private void RequireEnd(int bytesRead)
     {
-        // _buffers.Ciphertext[0] already contains the saved byte. As in EncryptStream, the flag is
-        // cleared only once the read has succeeded.
-        var total = _hasSavedByte ? 1 : 0;
+        _buffers.ThrowIfDisposed(this); // while the end was waited for
 
-        total += ciphertext.ReadAtLeast(_buffers.Ciphertext.AsSpan(total, CiphertextBufferSize - total), CiphertextBufferSize - total, throwOnEndOfStream: false);
-        _hasSavedByte = false;
-
-        return total;
-    }
-
-    private async ValueTask<int> ReadFromCiphertextAsync(CancellationToken cancellationToken)
-    {
-        var total = _hasSavedByte ? 1 : 0;
-
-        total += await ciphertext.ReadAtLeastAsync(
-            _buffers.Ciphertext.AsMemory(total, CiphertextBufferSize - total), CiphertextBufferSize - total,
-            throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
-        _hasSavedByte = false;
-
-        return total;
+        if (bytesRead > 0)
+            throw StreamEncryption.NotAuthentic(_counter - 1, isFinal: false);
     }
 
     protected override void Dispose(bool disposing)

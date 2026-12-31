@@ -51,6 +51,13 @@ public class DisposedWhileInUseTests
         ["decrypting with a post-quantum key"] = () => Decrypting(MlKem768X25519Identity.Parse, MlKem768X25519Identity.Generate().ToSecretString()),
         ["decrypting with an ssh-ed25519 key"] = () => Decrypting(SshIdentity.Parse,
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "EncryptedSsh", "ed25519_plain"))),
+        ["decrypting with a file key"] = () =>
+        {
+            using var alice = X25519Identity.Generate();
+            var file = Encrypt(alice.Recipient);
+            var bytes = new Identities(alice).UnwrapFileKey(AgeHeader.Read(new MemoryStream(file))).Bytes.ToArray();
+            return Decrypting(() => new FileKeyIdentity(FileKey.From(bytes)), file);
+        },
     };
 
     public static TheoryData<string> EveryUse => [.. Uses.Keys];

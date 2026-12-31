@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using AgeSharp.Internal;
 
@@ -17,7 +17,10 @@ namespace AgeSharp.Format.Headers;
 /// </remarks>
 internal sealed class HeaderLineFramer
 {
-    private readonly List<byte> _line = [];
+    // Cleared when it is given up, and when its line is taken or refused, not only emptied: in the
+    // plugin protocol a line may be a file key.
+    private byte[] _line = new byte[128];
+    private int _length;
     private readonly MemoryStream? _raw;
     private readonly int _maxHeaderBytes;
 
@@ -55,11 +58,8 @@ internal sealed class HeaderLineFramer
 
         if (b == (byte)'\n')
         {
-            // Cleared, not only emptied: in the plugin protocol a line may be a file key.
-            var bytes = CollectionsMarshal.AsSpan(_line);
-            var line = Encoding.ASCII.GetString(bytes);
-            bytes.Clear();
-            _line.Clear();
+            var line = Encoding.ASCII.GetString(_line, 0, _length);
+            Forget();
             return line;
         }
 
@@ -71,14 +71,32 @@ internal sealed class HeaderLineFramer
                 throw Refused($"non-ASCII byte 0x{b:X2} in header");
         }
 
-        _line.Add(b);
+        if (_length == _line.Length)
+            Grow();
+
+        _line[_length++] = b;
         return null;
+    }
+
+    private void Grow()
+    {
+        var larger = new byte[2 * _line.Length];
+        _line.CopyTo(larger, 0);
+        CryptographicOperations.ZeroMemory(_line);
+        _line = larger;
+    }
+
+    /// <summary>Clears the line collected so far, for whoever refuses it before it ends.</summary>
+    public void Forget()
+    {
+        CryptographicOperations.ZeroMemory(_line);
+        _length = 0;
     }
 
     /// <summary>Ends the input: null at a line boundary.</summary>
     /// <exception cref="AgeFormatException">The input ended partway through a line.</exception>
     public string? FinishAtEnd() =>
-        _line.Count == 0 ? null : throw Refused("unexpected end of stream (no trailing newline)");
+        _length == 0 ? null : throw Refused("unexpected end of stream (no trailing newline)");
 
     /// <summary>
     /// Whether <paramref name="line"/>, the one just taken, ends the header, for whoever collects
@@ -93,6 +111,9 @@ internal sealed class HeaderLineFramer
     // The rule a line breaks is what is wrong with a header, unless it does not even start as one:
     // then the input is something else, and that is what is said. Of lines that are not a header's
     // no bytes are kept, so for them it is always the rule.
-    private AgeFormatException Refused(string brokenRule) =>
-        VersionLine.RefusedUnfinished(RawBytes) ?? new AgeFormatException(brokenRule);
+    private AgeFormatException Refused(string brokenRule)
+    {
+        Forget();
+        return VersionLine.RefusedUnfinished(RawBytes) ?? new AgeFormatException(brokenRule);
+    }
 }

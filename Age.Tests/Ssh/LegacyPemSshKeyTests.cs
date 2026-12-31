@@ -198,11 +198,27 @@ public class LegacyPemSshKeyTests
         Assert.DoesNotContain('\u001b', ex.Message);
     }
 
+    // A key file whose headers do not say that it is encrypted is read as it is, as go-age reads it.
+    [Theory]
+    [InlineData("Proc-Type: 4,MIC-CLEAR")]
+    [InlineData("DEK-Info: AES-128-CBC,9AE5A2FF3489F53F266BFD866B68D480")]
+    public void AnUnprotectedKeyWithOtherHeaders_IsReadAsOne(string header)
+    {
+        var pem = SshKeys.RsaPem();
+        using var plain = (SshRsaIdentity)SshIdentity.Parse(pem);
+
+        using var identity = SshIdentity.Parse(pem.Replace("PRIVATE KEY-----\nM", $"PRIVATE KEY-----\n{header}\n\nM"), plain.Recipient.ToString(), NeverAsked);
+
+        Assert.IsType<SshRsaIdentity>(identity);
+    }
+
+    private const string NotDecrypted = "invalid PEM private key: not a PKCS#1 key in DER";
+
     private static readonly Dictionary<string, (Func<string, string> Change, string Error)> Malformed = new()
     {
         ["no DEK-Info"] = (pem => RemoveLine(pem, "DEK-Info:"), "invalid legacy PEM SSH key: missing DEK-Info"),
-        ["no Proc-Type"] = (pem => RemoveLine(pem, "Proc-Type:"), "invalid legacy PEM SSH key: missing Proc-Type: 4,ENCRYPTED"),
-        ["Proc-Type without ENCRYPTED"] = (pem => pem.Replace("4,ENCRYPTED", "4,MIC-CLEAR"), "invalid legacy PEM SSH key: missing Proc-Type: 4,ENCRYPTED"),
+        ["no Proc-Type"] = (pem => RemoveLine(pem, "Proc-Type:"), NotDecrypted),
+        ["Proc-Type without ENCRYPTED"] = (pem => pem.Replace("4,ENCRYPTED", "4,MIC-CLEAR"), NotDecrypted),
         ["no IV"] = (pem => ReplaceIv(pem, _ => "").Replace("AES-128-CBC,", "AES-128-CBC"), "invalid legacy PEM SSH key: DEK-Info has no IV"),
         ["IV not hex"] = (pem => ReplaceIv(pem, iv => "ZZ" + iv[2..]), "invalid legacy PEM SSH key: the IV is not hex"),
         ["IV too short"] = (pem => ReplaceIv(pem, iv => iv[2..]), "invalid legacy PEM SSH key: AES-128-CBC needs a 16-byte IV"),

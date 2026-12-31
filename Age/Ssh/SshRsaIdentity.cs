@@ -70,17 +70,17 @@ public sealed class SshRsaIdentity : IIdentityWithRecipient, IDisposable
     /// </summary>
     /// <exception cref="AgeFormatException">A stanza claims to be ssh-rsa but is malformed.</exception>
     /// <exception cref="ObjectDisposedException">The identity has been disposed.</exception>
-    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey) =>
-        FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return FileKey.TryEach(stanzas, UnwrapInto, fileKey);
+    }
 
     private bool UnwrapInto(Stanza stanza, Span<byte> fileKey) =>
         FileKey.Deliver(UnwrapToArray(stanza), fileKey);
 
     private byte[]? UnwrapToArray(Stanza stanza)
     {
-        ArgumentNullException.ThrowIfNull(stanza);
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
         if (stanza.Type != AgeProtocol.SshRsaStanzaType)
             return null;
 
@@ -94,12 +94,13 @@ public sealed class SshRsaIdentity : IIdentityWithRecipient, IDisposable
         oaep.Init(false, _privateKey);
 
         // Whatever goes wrong is no match, as in go-age: the tag is short, so the stanza may be for
-        // another key. BouncyCastle throws the last two for a key whose primes are none.
+        // another key. BouncyCastle throws the third for a key whose primes are none,
+        // and the last for one of so few bits that the padding does not fit (512 and less).
         try
         {
             return oaep.ProcessBlock(stanza.Body.ToArray(), 0, stanza.Body.Length);
         }
-        catch (Exception ex) when (ex is CryptoException or InvalidOperationException or ArithmeticException)
+        catch (Exception ex) when (ex is CryptoException or InvalidOperationException or ArithmeticException or IndexOutOfRangeException)
         {
             return null;
         }
