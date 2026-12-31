@@ -53,7 +53,7 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
     public static bool IsLegacyProtected(string pemText)
     {
         using var pem = PemBlock.Find(pemText);
-        return pem is { Label: PemType } && pem.Headers.Any(header => header.Name is "Proc-Type" or "DEK-Info");
+        return pem is { Label: PemType, HasLegacyEncryption: true };
     }
 
     /// <summary>Reads the key file without decrypting it.</summary>
@@ -67,8 +67,8 @@ internal sealed class LegacyPemSshKey : IProtectedSshKey
     {
         using var pem = PemBlock.Read(pemText);
 
-        if (Header(pem, "Proc-Type")?.Contains("ENCRYPTED", StringComparison.Ordinal) != true)
-            throw new FormatException("invalid legacy PEM SSH key: missing Proc-Type: 4,ENCRYPTED");
+        // It says that the key is encrypted, or this would not have been called; but not twice.
+        Header(pem, "Proc-Type");
 
         var dekInfo = Header(pem, "DEK-Info")
                       ?? throw new FormatException("invalid legacy PEM SSH key: missing DEK-Info");

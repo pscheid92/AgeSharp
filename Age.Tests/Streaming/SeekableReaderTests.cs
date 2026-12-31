@@ -30,6 +30,55 @@ public class SeekableReaderTests
         }
     }
 
+    // A stream that has shrunk to less than its header while it was opened has no payload, by however much.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3L << 30)]
+    public async Task APayloadOfLessThanNothing_IsEmpty(long missing)
+    {
+        var start = 4L << 30;
+
+        Assert.StartsWith("payload is empty", Assert.Throws<AgeAuthenticationException>(() =>
+            SeekableDecryptStream.Open(SomeKey(), new Sized(start, () => start - missing))).Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<AgeAuthenticationException>(async () =>
+            await SeekableDecryptStream.OpenAsync(SomeKey(), new Sized(start, () => start - missing), default));
+    }
+
+    [Fact]
+    public async Task AStreamThatCannotSayItsLength_FailsAndTheKeyIsReleased()
+    {
+        var failure = new IOException("no length");
+        var stream = new Sized(0, () => throw failure);
+
+        // The portable cipher does not say that it was disposed; the platform's does.
+        var disposed = SomeKey();
+        disposed.Dispose();
+        var usingADisposedKey = WhatUsing(disposed);
+
+        foreach (var open in new Func<PayloadKey, Task>[]
+                 {
+                     key => Task.FromResult(SeekableDecryptStream.Open(key, stream)),
+                     key => SeekableDecryptStream.OpenAsync(key, stream, default).AsTask(),
+                 })
+        {
+            var key = SomeKey();
+
+            Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => open(key)));
+            Assert.Equal(usingADisposedKey, WhatUsing(key));
+        }
+    }
+
+    private static Type? WhatUsing(PayloadKey key) =>
+        Record.Exception(() => StreamEncryption.EncryptChunk(key.Cipher, 0, true, [], new byte[StreamEncryption.TagSize]))?.GetType();
+
+    private static PayloadKey SomeKey() => PayloadKey.Derive(FileKey.From(new byte[FileKey.Size]), new byte[16]);
+
+    private sealed class Sized(long position, Func<long> length) : MemoryStream
+    {
+        public override long Position { get; set; } = position;
+        public override long Length => length();
+    }
+
     // A copy forgets the chunk it ended on, so whatever is read next is decrypted again.
     [Fact]
     public void AfterACopy_EveryChunkCanBeReadAgain()

@@ -79,8 +79,11 @@ internal abstract class PushStream(Stream destination) : Stream
     /// <summary>Clears keys and buffers.</summary>
     protected abstract void Clear();
 
-    public sealed override void Write(byte[] buffer, int offset, int count) =>
+    public sealed override void Write(byte[] buffer, int offset, int count)
+    {
+        ValidateBufferArguments(buffer, offset, count);
         Write(buffer.AsSpan(offset, count));
+    }
 
     public sealed override void Write(ReadOnlySpan<byte> buffer)
     {
@@ -97,8 +100,11 @@ internal abstract class PushStream(Stream destination) : Stream
         }
     }
 
-    public sealed override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    public sealed override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
     public sealed override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
@@ -106,6 +112,7 @@ internal abstract class PushStream(Stream destination) : Stream
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested(); // the write may only fill a buffer, and not look
             await WriteCoreAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)

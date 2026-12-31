@@ -42,6 +42,41 @@ public class GoAgeAlignmentTests
         Assert.False(identity.TryUnwrap([cut], new byte[FileKey.Size]));
     }
 
+    // A key too small for OAEP with SHA-256, which needs 66 bytes. No tool makes one, but go-age reads
+    // it, and reports no match.
+    [Theory]
+    [InlineData(512, 64)]
+    [InlineData(512, 63)]
+    [InlineData(504, 63)]
+    [InlineData(1024, 128)]
+    public void AnRsaKeyTooSmallForItsPadding_IsNotAMatch(int bits, int body)
+    {
+        var key = SshKeys.NewRsaKey(bits);
+        using var identity = SshIdentity.Parse(SshKeys.RsaOpenSshPem(key));
+        var tag = AgeSharp.Ssh.Keys.SshKeyParser.ComputeTag(Convert.FromBase64String(SshKeys.RsaAuthorizedKey(key).Split(' ')[1]));
+
+        for (var i = 0; i < 20; i++)
+        {
+            var bytes = new byte[body];
+            new Random(i).NextBytes(bytes);
+            bytes[0] = 0;
+            Assert.False(identity.TryUnwrap([new Stanza("ssh-rsa", [tag], bytes)], new byte[FileKey.Size]));
+        }
+    }
+
+    // go-age agrees on the secret first, so a share that gives none is malformed whatever the body.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(32)]
+    public void AShareOfLowOrder_IsMalformed_WhateverTheBody(int length)
+    {
+        using var identity = (SshEd25519Identity)SshIdentity.Parse(SshKeys.Ed25519Pem());
+        var stanza = Assert.Single(identity.Recipient.Wrap(new byte[FileKey.Size]));
+        var zero = new Stanza(stanza.Type, [stanza.Args[0], new string('A', 43)], new byte[length]);
+
+        Assert.Throws<AgeFormatException>(() => identity.TryUnwrap([zero, stanza], new byte[FileKey.Size]));
+    }
+
     // So a file whose first stanza is such a body still opens with the stanza after it.
     [Fact]
     public void AFileWithAShortBodyBeforeTheRealStanza_Opens()

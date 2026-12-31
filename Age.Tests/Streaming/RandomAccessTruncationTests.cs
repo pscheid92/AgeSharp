@@ -1,3 +1,4 @@
+using AgeSharp.Streaming;
 using AgeSharp;
 using Xunit;
 
@@ -129,6 +130,92 @@ public class RandomAccessTruncationTests
         using var input = new MemoryStream(bytes);
         using var reader = new Identities(identity).DecryptReader(input);
         Assert.Throws<AgeAuthenticationException>(() => reader.CopyTo(Stream.Null));
+    }
+
+    // Cut and lengthened around every place where a chunk ends, by every way to read. Whatever was handed
+    // out before the error is the start of the plaintext.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(StreamEncryption.ChunkSize - 1)]
+    [InlineData(StreamEncryption.ChunkSize)]
+    [InlineData(StreamEncryption.ChunkSize + 1)]
+    [InlineData(2 * StreamEncryption.ChunkSize)]
+    public async Task AFileOfAnotherLength_IsRefusedByEveryWayToRead(int size)
+    {
+        using var identity = X25519Identity.Generate();
+        var plaintext = new byte[size];
+        new Random(size).NextBytes(plaintext);
+        var file = new Recipients(identity.Recipient).Encrypt(plaintext);
+        var chunks = Math.Max(1, (size + StreamEncryption.ChunkSize - 1) / StreamEncryption.ChunkSize);
+        var payload = file.Length - size - chunks * StreamEncryption.TagSize;
+
+        foreach (var (way, read) in Ways)
+        {
+            var whole = new MemoryStream();
+            await read(identity, file, whole);
+            Assert.Equal(plaintext, whole.ToArray());
+
+            var ends = Enumerable.Range(0, chunks + 1).Select(i => payload + i * StreamEncryption.EncryptedChunkSize).Append(file.Length);
+            var changed = ends.SelectMany(end => new[] { -17, -16, -1, 0, 1, 15, 16, 17 }, (end, by) => end + by)
+                .Where(length => length >= payload && length < file.Length).Distinct().Select(length => file[..length])
+                .Concat(new[] { 1, 16, 17, StreamEncryption.EncryptedChunkSize, StreamEncryption.EncryptedChunkSize + 1 }.Select(more => (byte[])[.. file, .. new byte[more]]))
+                .Append([.. file, .. file[payload..]]);
+
+            foreach (var other in changed)
+            {
+                var output = new MemoryStream();
+                var ex = await Record.ExceptionAsync(() => read(identity, other, output));
+
+                Assert.True(ex is AgeAuthenticationException, $"{way}, {file.Length} bytes made {other.Length}: {ex}");
+                Assert.True(plaintext.AsSpan().StartsWith(output.ToArray()), $"{way}, {file.Length} bytes made {other.Length}");
+            }
+        }
+    }
+
+    // A last chunk that is full hides what follows from whoever does not look: an armored file's end as well.
+    [Fact]
+    public async Task ArmorThatIsWrongAfterAFullLastChunk_IsRefusedByEveryWayToRead()
+    {
+        using var identity = X25519Identity.Generate();
+        var armored = System.Text.Encoding.ASCII.GetString(new Recipients(identity.Recipient).Encrypt(new byte[StreamEncryption.ChunkSize], new AgeEncryptOptions { Armor = true }));
+
+        foreach (var (way, read) in Ways)
+        {
+            await read(identity, System.Text.Encoding.ASCII.GetBytes(armored), new MemoryStream());
+
+            foreach (var wrong in new[] { armored + "more", armored.Replace("-----END", "-----EMD"), armored[..armored.IndexOf("-----END", StringComparison.Ordinal)] })
+            {
+                var ex = await Record.ExceptionAsync(() => read(identity, System.Text.Encoding.ASCII.GetBytes(wrong), new MemoryStream()));
+                Assert.True(ex is AgeFormatException, $"{way}: {ex}");
+            }
+        }
+    }
+
+    private static readonly (string Way, Func<X25519Identity, byte[], Stream, Task> Read)[] Ways =
+    [
+        ("Decrypt", (key, file, to) => { new Identities(key).Decrypt(new NonSeekableStream(new MemoryStream(file)), to); return Task.CompletedTask; }),
+        ("DecryptAsync", (key, file, to) => new Identities(key).DecryptAsync(new NonSeekableStream(new MemoryStream(file)), to)),
+        ("Read", async (key, file, to) => await InPieces(key, file, to, 100_000, async: false)),
+        ("Read, small pieces", async (key, file, to) => await InPieces(key, file, to, 4096, async: false)),
+        ("ReadAsync", async (key, file, to) => await InPieces(key, file, to, 100_000, async: true)),
+        ("a seekable file", (key, file, to) =>
+        {
+            using var reader = new Identities(key).DecryptReader(new MemoryStream(file));
+            reader.CopyTo(to);
+            return Task.CompletedTask;
+        }),
+        ("pushed", (key, file, to) => { new Identities(key).Decrypt(writer => writer.Write(file), to); return Task.CompletedTask; }),
+    ];
+
+    private static async Task InPieces(X25519Identity key, byte[] file, Stream to, int size, bool async)
+    {
+        await using var reader = new Identities(key).DecryptReader(new NonSeekableStream(new MemoryStream(file)));
+        var piece = new byte[size];
+        int read;
+
+        while ((read = async ? await reader.ReadAsync(piece) : reader.Read(piece)) > 0)
+            to.Write(piece, 0, read);
     }
 
     private static void AssertBothPathsReject(byte[] ciphertext, IIdentity identity)

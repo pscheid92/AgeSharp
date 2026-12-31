@@ -78,9 +78,14 @@ public class PluginProtocolConformanceTests
         Assert.Contains("duplicate file-key", ex.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ConfirmWithNoLabels_IsRejectedInBothPluginTypes()
+    // With no user to ask as well, where a request that is well-formed is answered with fail.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConfirmWithNoLabels_IsRejectedInBothPluginTypes(bool hasUser)
     {
+        var callbacks = hasUser ? new RecordingCallbacks() : null;
+
         var recipientResponse = Transcript(c =>
         {
             c.WriteStanza("confirm", [], "Allow?"u8.ToArray());
@@ -88,9 +93,9 @@ public class PluginProtocolConformanceTests
             c.WriteStanza("done", [], []);
         });
 
-        var recipient = PluginRecipient.Parse(MakePluginRecipient("conf"), new RecordingCallbacks());
+        var recipient = PluginRecipient.Parse(MakePluginRecipient("conf"), callbacks);
         var recipientConn = new PluginConnection(new StringReader(recipientResponse), new StringWriter());
-        Assert.Throws<AgePluginException>(() => recipient.WrapWithConnection(recipientConn, new byte[16]));
+        Assert.Contains("malformed confirm stanza", Assert.Throws<AgePluginException>(() => recipient.WrapWithConnection(recipientConn, new byte[16])).Message, StringComparison.Ordinal);
 
         var identityResponse = Transcript(c =>
         {
@@ -99,9 +104,9 @@ public class PluginProtocolConformanceTests
             c.WriteStanza("done", [], []);
         });
 
-        var identity = PluginIdentity.Parse(MakePluginIdentity("conf"), new RecordingCallbacks());
+        var identity = PluginIdentity.Parse(MakePluginIdentity("conf"), callbacks);
         var identityConn = new PluginConnection(new StringReader(identityResponse), new StringWriter());
-        Assert.Throws<AgePluginException>(() => identity.UnwrapWithConnection(identityConn, OneStanza()));
+        Assert.Contains("malformed confirm stanza", Assert.Throws<AgePluginException>(() => identity.UnwrapWithConnection(identityConn, OneStanza())).Message, StringComparison.Ordinal);
     }
 
     // A well-formed confirm still reaches the callback with the plugin's own labels.

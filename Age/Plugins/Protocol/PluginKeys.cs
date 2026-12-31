@@ -36,7 +36,10 @@ internal static class PluginKeys
         Bech32.Decode(recipient, (hrp, data) =>
         {
             if (!hrp.StartsWith(RecipientPrefix, StringComparison.Ordinal) || hrp.Length == RecipientPrefix.Length)
-                throw new FormatException($"invalid recipient encoding {UntrustedText.Quote(recipient)}");
+            {
+                // Not repeated: another program's secret key may be in Bech32 as well.
+                throw new FormatException("invalid recipient encoding: a plugin recipient starts with age1 and the plugin's name");
+            }
 
             if (!recipient.Equals(recipient.ToLowerInvariant(), StringComparison.Ordinal))
                 throw new FormatException("a plugin recipient must be lowercase");

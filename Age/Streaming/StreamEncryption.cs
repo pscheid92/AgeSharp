@@ -28,13 +28,22 @@ internal static class StreamEncryption
     internal static void DecryptChunk(IAeadCipher cipher, long counter, bool isFinal,
                                        ReadOnlySpan<byte> ciphertext, Span<byte> plaintext)
     {
+        if (!TryDecryptChunk(cipher, counter, isFinal, ciphertext, plaintext))
+            throw NotAuthentic(counter, isFinal);
+    }
+
+    internal static AgeAuthenticationException NotAuthentic(long counter, bool isFinal) =>
+        new(isFinal
+            ? $"payload chunk {counter}, the last, authentication failed: the file is damaged, tampered with, or cut short"
+            : $"payload chunk {counter} authentication failed: the file is damaged or tampered with");
+
+    /// <summary>False, with nothing left in <paramref name="plaintext"/>, if this is not that chunk.</summary>
+    internal static bool TryDecryptChunk(IAeadCipher cipher, long counter, bool isFinal,
+                                         ReadOnlySpan<byte> ciphertext, Span<byte> plaintext)
+    {
         Span<byte> nonce = stackalloc byte[NonceSize];
         MakeNonce(counter, isFinal, nonce);
-
-        if (!CryptoHelper.ChaChaDecrypt(cipher, nonce, ciphertext, plaintext))
-            throw new AgeAuthenticationException(isFinal
-                ? $"payload chunk {counter}, the last, authentication failed: the file is damaged, tampered with, or cut short"
-                : $"payload chunk {counter} authentication failed: the file is damaged or tampered with");
+        return CryptoHelper.ChaChaDecrypt(cipher, nonce, ciphertext, plaintext);
     }
 
     /// <summary>

@@ -19,6 +19,7 @@ public class CallersContextTests
     private static readonly byte[] Plaintext = new byte[StreamEncryption.ChunkSize + 1];
     private static readonly byte[] Short = new byte[100];
     private static readonly byte[] Binary = To.Encrypt(Plaintext);
+    private static readonly byte[] WholeChunk = To.Encrypt(new byte[StreamEncryption.ChunkSize]);
     private static readonly byte[] Text = To.Encrypt(Short, Armored);
 
     private static readonly Dictionary<string, Func<Pause, Task>> Ways = new()
@@ -30,6 +31,7 @@ public class CallersContextTests
         ["EncryptAsync, written, armored"] = io => To.EncryptAsync((writer, _) => writer.WriteAsync(Short).AsTask(), io.Pipe([]), Armored),
         ["EncryptDetachedAsync"] = io => To.EncryptDetachedAsync(io.Pipe(Plaintext), io.Pipe([]), io.Pipe([])),
         ["DecryptAsync"] = io => With.DecryptAsync(io.Pipe(Binary), io.Pipe([])),
+        ["DecryptAsync, a whole last chunk"] = io => With.DecryptAsync(io.Pipe(WholeChunk), io.Pipe([])),
         ["DecryptAsync, armored"] = io => With.DecryptAsync(io.Pipe(Text), io.Pipe([])),
         ["DecryptAsync, written"] = io => With.DecryptAsync((writer, _) => writer.WriteAsync(Binary).AsTask(), io.Pipe([])),
         ["DecryptAsync, written, armored"] = io => With.DecryptAsync((writer, _) => writer.WriteAsync(Text).AsTask(), io.Pipe([])),

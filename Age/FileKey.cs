@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using AgeSharp.Internal;
 
 namespace AgeSharp;
 
@@ -56,6 +57,14 @@ public sealed class FileKey : IDisposable
             ? new FileKey(bytes.ToArray())
             : throw new ArgumentException($"a file key is {Size} bytes, got {bytes.Length}", nameof(bytes));
 
+    /// <summary>Copies the key into a buffer of <see cref="Size"/> bytes, which has all of it or, if this throws, is not to be used.</summary>
+    /// <exception cref="ObjectDisposedException">The key has been disposed, perhaps while it was copied.</exception>
+    internal void CopyTo(Span<byte> into)
+    {
+        Bytes.CopyTo(into);
+        KeyDisposal.ThrowIfDisposedMeanwhile(in _disposed, this);
+    }
+
     /// <summary>Generates a new file key from CSPRNG output.</summary>
     internal static FileKey Fresh()
     {
@@ -96,7 +105,7 @@ public sealed class FileKey : IDisposable
     /// </summary>
     internal static bool TryEach(IReadOnlyList<Stanza> stanzas, Func<Stanza, Span<byte>, bool> unwrap, Span<byte> into)
     {
-        ArgumentNullException.ThrowIfNull(stanzas);
+        RequireArguments(stanzas, into);
 
         foreach (var stanza in stanzas)
         {
@@ -107,10 +116,19 @@ public sealed class FileKey : IDisposable
         return false;
     }
 
-    /// <summary>The buffer an identity writes a file key into must be <see cref="Size"/> bytes.</summary>
-    /// <exception cref="ArgumentException">It is not.</exception>
-    internal static void RequireBuffer(Span<byte> into)
+    /// <summary>
+    /// What an identity asks of the arguments of <see cref="IIdentity.TryUnwrap"/>, before a plugin is
+    /// started or anyone is asked for a passphrase.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The list, or a stanza in it, is null.</exception>
+    /// <exception cref="ArgumentException">The buffer is not <see cref="Size"/> bytes.</exception>
+    internal static void RequireArguments(IReadOnlyList<Stanza> stanzas, Span<byte> into)
     {
+        ArgumentNullException.ThrowIfNull(stanzas);
+
+        foreach (var stanza in stanzas)
+            ArgumentNullException.ThrowIfNull(stanza);
+
         if (into.Length != Size)
             throw new ArgumentException($"the file key buffer must be {Size} bytes, got {into.Length}", nameof(into));
     }
@@ -119,14 +137,11 @@ public sealed class FileKey : IDisposable
     /// Hands a key an identity recovered into its own array over to the caller's buffer, and
     /// zeroes the array. Returns false, writing nothing, when there is no key.
     /// </summary>
-    /// <exception cref="ArgumentException">The buffer is not <see cref="Size"/> bytes.</exception>
     /// <exception cref="AgeFormatException">The recovered key is not <see cref="Size"/> bytes.</exception>
     internal static bool Deliver(byte[]? recovered, Span<byte> into)
     {
         try
         {
-            RequireBuffer(into);
-
             if (recovered is null)
                 return false;
 
@@ -144,12 +159,5 @@ public sealed class FileKey : IDisposable
     }
 
     /// <summary>Zeroes the key material. Safe to call more than once.</summary>
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-        CryptographicOperations.ZeroMemory(_bytes);
-    }
+    public void Dispose() => KeyDisposal.Dispose(ref _disposed, _bytes);
 }

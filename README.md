@@ -78,6 +78,15 @@ read a new file; `FileStreamOptions.UnixCreateMode` creates one that only you ca
 [Passphrase-protected identity files](#passphrase-protected-identity-files); for a single key or
 other kinds of keys, [Parse existing keys](#parse-existing-keys).
 
+To encrypt to the keys of an identity file, such as one `age-keygen` wrote, take their recipients:
+
+```csharp
+using System.Linq;
+
+using var identities = Identities.Parse(File.ReadAllText("key.txt"));
+var recipients = new Recipients(identities.OfType<IIdentityWithRecipient>().Select(i => i.Recipient));
+```
+
 ### Encrypt and decrypt files
 
 Plaintext is written as it is verified, a chunk at a time. When a later chunk turns out to be damaged,
@@ -254,6 +263,8 @@ by the plugin, through `PluginIdentity`.
   v1.4.0 on. A plugin has to know them to decrypt: age-plugin-yubikey from v0.6.0
   and age-plugin-se from v0.3.0 do. The legacy `p256tag` and `mlkem768p256tag`
   stanzas are no longer written.
+- The change to the age specification that defines these two stanzas is
+  [still open](https://github.com/C2SP/C2SP/pull/402), so they could change before it is final.
 - Like `age1pq1…`, an `age1tagpq1…` recipient can't be mixed with classical
   recipients in one file: that would void its post-quantum protection.
 
@@ -639,6 +650,12 @@ nothing for it. What differs there:
   `aes256-gcm@openssh.com` or `chacha20-poly1305@openssh.com` can be decrypted. `ssh-keygen` protects
   keys with AES-CTR by default, which can't. SSH keys without a passphrase work.
 - Plugins don't work, since a browser starts no programs.
+- A file the user picked is slow to read in small pieces, and `DecryptAsync` reads the header a byte at a
+  time. Put a buffer in between: `new BufferedStream(file.OpenReadStream(maxAllowedSize), 64 * 1024)`.
+- The browser has one thread, so the page stands still while AgeSharp works on a key. For a passphrase
+  that takes seconds. Show that the page is busy, and let it be drawn (`await Task.Delay(1)` after
+  `StateHasChanged()`), before you call AgeSharp. If the files come from strangers, lower
+  `Passphrase.MaxWorkFactor`: each step takes twice the time and memory.
 - The tagged recipients' P-256 exchange is constant-time elsewhere, but not in the browser, where it
   runs on BouncyCastle's managed P-256.
 

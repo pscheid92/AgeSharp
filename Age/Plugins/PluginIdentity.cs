@@ -80,7 +80,7 @@ public sealed class PluginIdentity : IIdentityWithRecipient
     /// <exception cref="AgePluginException">The plugin failed, misbehaved, or reported an internal error.</exception>
     public bool TryUnwrap(IReadOnlyList<Stanza> stanzas, Span<byte> fileKey)
     {
-        ArgumentNullException.ThrowIfNull(stanzas);
+        FileKey.RequireArguments(stanzas, fileKey);
 
         using var conn = new PluginConnection(PluginName, "identity-v1");
         return FileKey.Deliver(UnwrapWithConnection(conn, stanzas), fileKey);
@@ -135,24 +135,10 @@ public sealed class PluginIdentity : IIdentityWithRecipient
             switch (type)
             {
                 case "file-key":
-                    // One file was sent, so 0 is the only valid index, and a second file-key is a protocol
-                    // error rather than a replacement.
-                    if (args.Length != 1 || args[0] != "0")
-                        throw new AgePluginException(
-                            $"file-key stanza has unexpected file index: {UntrustedText.Quote(string.Join(' ', args))}");
-
-                    if (result is not null)
+                    if (WhyRefused(args, body, result) is { } why)
                     {
                         CryptographicOperations.ZeroMemory(body);
-                        throw new AgePluginException("duplicate file-key stanza");
-                    }
-
-                    // The plugin's mistake, so said here: left to the caller's buffer it would
-                    // come out as a malformed file.
-                    if (body.Length != FileKey.Size)
-                    {
-                        CryptographicOperations.ZeroMemory(body);
-                        throw new AgePluginException($"the plugin sent a file key of {body.Length} bytes; a file key is {FileKey.Size} bytes");
+                        throw new AgePluginException(why);
                     }
 
                     result = body;
@@ -172,6 +158,15 @@ public sealed class PluginIdentity : IIdentityWithRecipient
             }
         }
     }
+
+    // What is wrong with a file-key stanza, or null. One file was sent, so 0 is the only valid index,
+    // and a second file key is a protocol error rather than a replacement. A key of the wrong size is
+    // the plugin's mistake, so said here: left to the caller's buffer it would come out as a malformed file.
+    private static string? WhyRefused(string[] args, byte[] body, byte[]? earlier) =>
+        args is not ["0"] ? $"file-key stanza has unexpected file index: {UntrustedText.Quote(string.Join(' ', args))}"
+        : earlier is not null ? "duplicate file-key stanza"
+        : body.Length != FileKey.Size ? $"the plugin sent a file key of {body.Length} bytes; a file key is {FileKey.Size} bytes"
+        : null;
 
     /// <summary>
     /// Acknowledges the error as the spec requires, then fails with the plugin's message.
