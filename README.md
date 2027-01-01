@@ -31,12 +31,11 @@ says what its cryptography is built from and how to report a vulnerability.
 ## Installation
 
 ```sh
-dotnet add package AgeSharp --prerelease
+dotnet add package AgeSharp
 ```
 
-Only previews have been published so far, hence `--prerelease`. On GitHub, this README describes
-`main`, whose API can be ahead of the latest package. For the package itself, follow the README on
-[its nuget.org page](https://www.nuget.org/packages/AgeSharp).
+On GitHub, this README describes `main`, whose API can be ahead of the latest package. For the
+package itself, follow the README on [its nuget.org page](https://www.nuget.org/packages/AgeSharp).
 
 ## Usage
 

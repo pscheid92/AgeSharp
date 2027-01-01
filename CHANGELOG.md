@@ -4,9 +4,15 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
-## Unreleased
+## 1.0.0 — 2027-01-01
 
-Changes since 1.0.0-rc.3. The public API is the same.
+The first stable release. Within 1.x, the public API changes only by additions.
+
+Only the change below is new since 1.0.0-rc.3, and the public API is the same. What changed since the
+0.2.0 previews, and how to upgrade from them, is in the notes of
+[1.0.0-rc.1](https://github.com/pscheid92/AgeSharp/releases/tag/v1.0.0-rc.1); those of
+[rc.2](https://github.com/pscheid92/AgeSharp/releases/tag/v1.0.0-rc.2) and
+[rc.3](https://github.com/pscheid92/AgeSharp/releases/tag/v1.0.0-rc.3) have what came after it.
 
 ### Changed
 
