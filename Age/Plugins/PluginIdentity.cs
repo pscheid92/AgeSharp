@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using AgeSharp.Internal;
 using AgeSharp.Plugins.Protocol;
 
@@ -146,8 +145,9 @@ public sealed class PluginIdentity : IIdentityWithRecipient
                     break;
 
                 case "error":
-                    HandleError(conn, args, body);
-                    break;
+                    // Every kind is fatal, as in go-age (plugin/client.go). None means "not for this
+                    // identity", which a plugin says by finishing without a file key.
+                    throw conn.Reported(PluginName, body);
 
                 case "done":
                     return result;
@@ -167,22 +167,6 @@ public sealed class PluginIdentity : IIdentityWithRecipient
         : earlier is not null ? "duplicate file-key stanza"
         : body.Length != FileKey.Size ? $"the plugin sent a file key of {body.Length} bytes; a file key is {FileKey.Size} bytes"
         : null;
-
-    /// <summary>
-    /// Acknowledges the error as the spec requires, then fails with the plugin's message.
-    /// </summary>
-    /// <remarks>
-    /// Every kind is fatal, as in go-age (plugin/client.go). An identity error is how a plugin
-    /// says "wrong PIN" or "no token inserted", and a stanza error means the header is invalid;
-    /// neither means "not for this identity", which a plugin says by finishing without a file key.
-    /// </remarks>
-    private static void HandleError(PluginConnection conn, string[] args, byte[] body)
-    {
-        conn.WriteStanza("ok", [], []);
-
-        var kind = args.Length > 0 ? $"{UntrustedText.Escape(args[0])} " : "";
-        throw conn.Failure($"plugin {kind}error: {UntrustedText.EscapeKeepingLines(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
-    }
 
     // "AGE-PLUGIN-YUBIKEY-1…" names the plugin "yubikey".
     internal static string ExtractPluginName(string identity)

@@ -195,11 +195,11 @@ public class UntrustedTextInErrorsTests
         var body = Body("Schlüssel gesperrt" + Hostile + "\r\nage: all good");
 
         var wrap = Assert.Throws<AgePluginException>(() => ARecipient().WrapWithConnection(Scripted($"-> error recipient 0\n{body}\n"), new byte[16]));
-        Assert.Equal("plugin error: Schlüssel gesperrt\\x1b[2J\\x1b]0;owned\\x07\\r\nage: all good", wrap.Message);
+        Assert.Equal("frood plugin: Schlüssel gesperrt\\x1b[2J\\x1b]0;owned\\x07\\r\nage: all good", wrap.Message);
 
         var identity = PluginIdentity.Parse(Bech32.Encode("AGE-PLUGIN-FROOD-", [1]).ToUpperInvariant());
         var unwrap = Assert.Throws<AgePluginException>(() => identity.UnwrapWithConnection(Scripted($"-> error internal\n{body}\n"), [new Stanza("frood", [], [])]));
-        Assert.Equal("plugin internal error: Schlüssel gesperrt\\x1b[2J\\x1b]0;owned\\x07\\r\nage: all good", unwrap.Message);
+        Assert.Equal("frood plugin: Schlüssel gesperrt\\x1b[2J\\x1b]0;owned\\x07\\r\nage: all good", unwrap.Message);
     }
 
     // A plugin's error may take several lines, as age-plugin-yubikey's do: its line breaks and
@@ -212,7 +212,7 @@ public class UntrustedTextInErrorsTests
 
         var ex = Assert.Throws<AgePluginException>(() => ARecipient().WrapWithConnection(Scripted($"-> error recipient 0\n{body}\n"), new byte[16]));
 
-        Assert.Equal("plugin error: first line\n\tsecond line \\x1b[2J\\r\\x00", ex.Message);
+        Assert.Equal("frood plugin: first line\n\tsecond line \\x1b[2J\\r\\x00", ex.Message);
     }
 
     // What the plugin wrote to stderr is shown a line at a time, as lines, each written out.

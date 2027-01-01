@@ -655,7 +655,8 @@ public class PluginTests
     }
 
     // Every error is fatal, as in go-age (plugin/client.go): acknowledged with ok as the spec
-    // requires, then reported with the plugin's own message. An identity error is how a plugin
+    // requires, then reported in go-age's words: the plugin's name and its message. The kind is left
+    // out, since go-age's and AgeSharp's plugins report a wrong PIN as a stanza error. An identity error is how a plugin
     // says "wrong PIN" or "no token inserted", and a stanza error means the header is invalid;
     // swallowing them turned both into a bare "no identity matched".
     [Theory]
@@ -677,7 +678,7 @@ public class PluginTests
         var conn = new PluginConnection(new StringReader(pluginOutput.ToString()), clientOutput);
 
         var ex = Assert.Throws<AgePluginException>(() => identity.UnwrapWithConnection(conn, stanzas));
-        Assert.Contains("wrong PIN", ex.Message);
+        Assert.Equal("test plugin: wrong PIN", ex.Message);
         Assert.EndsWith("-> ok\n\n", clientOutput.ToString());
     }
 

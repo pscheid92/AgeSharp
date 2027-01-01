@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using AgeSharp.Internal;
 using AgeSharp.Plugins.Protocol;
 
@@ -132,9 +131,7 @@ public sealed class PluginRecipient : IRecipientWithLabels
                     break;
 
                 case "error":
-                    // Acknowledged first, as the spec requires and go-age does, then fatal.
-                    conn.WriteStanza("ok", [], []);
-                    throw conn.Failure($"plugin error: {UntrustedText.EscapeKeepingLines(Encoding.UTF8.GetString(body), PluginConnection.LongestErrorShown)}");
+                    throw conn.Reported(PluginName, body);
 
                 case "done":
                     return result.Count > 0

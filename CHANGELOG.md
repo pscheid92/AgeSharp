@@ -4,6 +4,15 @@ Each version's section here becomes its release notes; versions before 1.0.0-rc.
 [GitHub releases](https://github.com/pscheid92/AgeSharp/releases) only. What has changed on `main`
 since the last release is collected under "Unreleased".
 
+## Unreleased
+
+Changes since 1.0.0-rc.3. The public API is the same.
+
+### Changed
+
+- **A plugin's error names the plugin,** as in go-age: `yubikey plugin: wrong PIN`, no longer
+  `plugin stanza error: wrong PIN`, which read as if the file were damaged.
+
 ## 1.0.0-rc.3 — 2026-12-31
 
 Changes since 1.0.0-rc.2. The public API gains the two methods under "Added", and is otherwise the same.

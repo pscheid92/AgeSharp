@@ -125,6 +125,17 @@ internal sealed class PluginConnection : IDisposable
     internal const int LongestErrorShown = 500;
 
     /// <summary>
+    /// The plugin's own error message, under its name, as go-age shows it (<c>yubikey plugin: …</c>).
+    /// Acknowledged first, as the spec requires and go-age does.
+    /// </summary>
+    internal AgePluginException Reported(string plugin, byte[] message)
+    {
+        WriteStanza("ok", [], []);
+
+        return Failure($"{plugin} plugin: {UntrustedText.EscapeKeepingLines(Encoding.UTF8.GetString(message), LongestErrorShown)}");
+    }
+
+    /// <summary>
     /// Test constructor: uses provided streams, no process.
     /// </summary>
     internal PluginConnection(TextReader reader, TextWriter writer)
